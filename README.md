@@ -25,7 +25,9 @@ File names are matched without case, as the game matches them on Windows. Before
 
 ### Getting it
 
-There is no ready-made download of this fork yet: it is built from source, [as gecko is](https://github.com/JanSimek/gecko#building-from-source). The downloads described below are the original M.U.C.K.
+Download the zip from the [releases page](https://github.com/cubik2k/MUCK/releases/latest), unzip it into a new folder and run `MUCK.exe`. It needs 64-bit Windows 10 or 11 and your own copy of Fallout 2. The Tools menu also needs the map workflow and Python from the original M.U.C.K.; `README.txt` in the zip says how to set them.
+
+To build it yourself, [build it as gecko is built](https://github.com/JanSimek/gecko#building-from-source). The downloads described below are the original M.U.C.K.
 
 What follows is the original's own README, by HogLord69.
 
