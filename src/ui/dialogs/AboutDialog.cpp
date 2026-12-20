@@ -5,6 +5,8 @@
 #include <QFont>
 #include <QPixmap>
 
+#include <algorithm>
+
 #include "version.h"
 #include "Application.h"
 #include "ui/theme/ThemeManager.h"
@@ -27,7 +29,6 @@ AboutDialog::AboutDialog(QWidget* parent)
 void AboutDialog::setupUI() {
     setWindowTitle("About");
     setModal(true);
-    setFixedSize(ui::constants::dialog_sizes::ABOUT_WIDTH, ui::constants::dialog_sizes::ABOUT_HEIGHT);
 
     _mainLayout = new QVBoxLayout(this);
     _mainLayout->setContentsMargins(ui::constants::DIALOG_PADDING, ui::constants::DIALOG_PADDING,
@@ -36,6 +37,10 @@ void AboutDialog::setupUI() {
 
     createContent();
     createButtons();
+
+    // As tall as the text needs at this width, whatever the font.
+    const int width = ui::constants::dialog_sizes::ABOUT_WIDTH;
+    setFixedSize(width, std::max(ui::constants::dialog_sizes::ABOUT_HEIGHT, _mainLayout->totalHeightForWidth(width)));
 }
 
 void AboutDialog::createContent() {
@@ -62,7 +67,7 @@ void AboutDialog::createContent() {
     _textLayout->setSpacing(ui::constants::SPACING_NORMAL);
 
     _titleLabel = new QLabel();
-    _titleLabel->setText(QString("%1 %2").arg(geck::version::displayName).arg(geck::version::string));
+    _titleLabel->setText(QString("%1 %2 (%3)").arg(geck::version::displayName, geck::version::string, geck::version::edition));
     QFont titleFont = _titleLabel->font();
     titleFont.setBold(true);
     titleFont.setPointSize(titleFont.pointSize() + 4);
@@ -70,10 +75,20 @@ void AboutDialog::createContent() {
 
     _descriptionLabel = new QLabel();
     _descriptionLabel->setText(QString("The %1 for Fallout 2: a map editor with the tools to make a mod's maps, art, "
-                                       "critters and world.<br><br>Built on <a href=\"https://github.com/JanSimek/gecko\">"
-                                       "gecko</a>, Jan Simek's Fallout 2 map editor. Named by "
-                                       "<a href=\"https://www.youtube.com/@golbolco\">Golbolco</a>, who has advised on "
-                                       "its tools.")
+                                       "critters and world.<br><br>"
+                                       "This is <a href=\"https://github.com/cubik2k/MUCK\">a modified version by cubik2k</a>. It adds:"
+                                       "<ul>"
+                                       "<li>a selection filter by kind: critters, scenery, items, walls, exit grids, blockers</li>"
+                                       "<li>a wall or fence selected with a double-click, all that is joined to it with a third</li>"
+                                       "<li>the floor of a room selected with a double-click, the building's with a third</li>"
+                                       "<li>a mod's files read whatever the case of their names</li>"
+                                       "</ul>"
+                                       "Made from <a href=\"https://github.com/HogLord69/MUCK\">M.U.C.K.</a> by HogLord69, "
+                                       "which is built on <a href=\"https://github.com/JanSimek/gecko\">gecko</a>, Jan Simek's "
+                                       "Fallout 2 map editor. M.U.C.K. was named by "
+                                       "<a href=\"https://www.youtube.com/@golbolco\">Golbolco</a>, who has advised on its tools."
+                                       "<br><br>Licensed under the "
+                                       "<a href=\"https://www.apache.org/licenses/LICENSE-2.0\">Apache License 2.0</a>.")
             .arg(geck::version::fullName));
     _descriptionLabel->setTextFormat(Qt::RichText);
     _descriptionLabel->setOpenExternalLinks(true);

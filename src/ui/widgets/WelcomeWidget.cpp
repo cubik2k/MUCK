@@ -114,9 +114,8 @@ void WelcomeWidget::renderSvgToLabel(QSvgRenderer& svgRenderer) {
 
 void WelcomeWidget::createVersionLabel() {
     _versionLabel = new QLabel();
-    _versionLabel->setText(QString("Welcome to %1 v%2")
-            .arg(geck::version::displayName)
-            .arg(geck::version::string));
+    _versionLabel->setText(QString("Welcome to %1 v%2 (%3)")
+            .arg(geck::version::displayName, geck::version::string, geck::version::edition));
     _versionLabel->setAlignment(Qt::AlignCenter);
 
     QFont font("Monaco, Consolas, 'Courier New', monospace");

@@ -1,3 +1,36 @@
+# M.U.C.K., cubik2k's fork
+
+This is a modified version of [HogLord69's M.U.C.K.](https://github.com/HogLord69/MUCK), which is built on [gecko](https://github.com/JanSimek/gecko), Jan Simek's Fallout 2 map editor. Version 1.1.0 changes how things are selected on the map, and how a mod's files are read. [CHANGES.md](CHANGES.md) lists the changes and the files they are in. Please report problems with them [here](https://github.com/cubik2k/MUCK/issues), not to the original's authors.
+
+### Selecting by kind
+
+**Only** on the toolbar narrows the selection to one kind: critters, scenery, items, walls, exit grids, blockers, other pieces, floor tiles or roof tiles; **Everything** goes back. The button before it combines several kinds, and its list stays open while you tick them. The filter holds for clicks, boxes, Select All, taking out with Ctrl, and the right-click menu. Nothing has to be hidden for it, and what is hidden is never selected.
+
+### Selecting walls, rooms and buildings
+
+| | On a wall or fence | On a floor |
+|---|---|---|
+| **Double-click** | the straight stretch, up to its corners | the room's floor, up to its walls |
+| **Third click** | all that is joined to it | the whole building's floor |
+
+Alt or Shift adds to the selection, and Ctrl takes out. The same is on the right-click menu, with **Select Floor of the Same Tiles**.
+
+- A wall brings its invisible blockers along, and its doors when the filter lets them through.
+- A room is found by its walls, not by its tiles, so it works on a new building whose floor is still the ground's. Doors and openings up to four hexes wide count as closed. Where no walls close a place, the floor of the same tiles is selected instead.
+- To give a room its own floor: double-click it, pick a tile in the Tile Palette, and click the map.
+
+### A mod's files in any case
+
+File names are matched without case, as the game matches them on Windows. Before, a mod's `Scripts\scripts.lst` was passed over for the game's own `scripts\scripts.lst`, so the mod's scripts had no names and were reported missing.
+
+### Getting it
+
+There is no ready-made download of this fork yet: it is built from source, [as gecko is](https://github.com/JanSimek/gecko#building-from-source). The downloads described below are the original M.U.C.K.
+
+What follows is the original's own README, by HogLord69.
+
+---
+
 # M.U.C.K., the Modernized Universal Creation Kit
 
 ![The welcome screen: Vault Boy with a hog's head, giving a thumbs up](docs/hoglord/welcome.png)

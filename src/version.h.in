@@ -20,5 +20,7 @@ namespace geck::version {
     // because Qt builds the settings and stamps folders from it (%LOCALAPPDATA%\gecko\gecko).
     inline constexpr const char* displayName = "M.U.C.K.";
     inline constexpr const char* fullName = "Modernized Universal Creation Kit";
+    // Whose build this is, shown beside the version so that it is not taken for HogLord69's own.
+    inline constexpr const char* edition = "cubik2k's fork";
     inline constexpr const char* description = GECKO_PROJECT_DESCRIPTION;
 }
