@@ -9,7 +9,9 @@
 #include <algorithm>
 #include <chrono>
 #include <iterator>
+#include <map>
 #include <regex>
+#include <utility>
 #include <spdlog/spdlog.h>
 
 namespace geck::resource {
@@ -20,10 +22,18 @@ DataFileSystem::DataFileSystem()
 
 void DataFileSystem::clear() {
     const std::scoped_lock lock(_mutex);
+    _spellings.clear();
     _vfs = std::make_shared<vfspp::VirtualFileSystem>();
 }
 
 namespace {
+
+    // ASCII only, as the game compares names; other bytes belong to names in some code page.
+    std::string toLowerAscii(std::string text) {
+        std::ranges::transform(text, text.begin(),
+            [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
+        return text;
+    }
 
     // ".dat" in any case: Fallout 1 ships MASTER.DAT and CRITTER.DAT.
     bool isDatArchive(const std::filesystem::path& path) {
@@ -93,7 +103,53 @@ void DataFileSystem::addDataPath(const std::filesystem::path& path) {
     spdlog::info("Mounted '{}' in {}ms", mountRoot->filename().string(),
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - mountStart).count());
 
+    mount(fileSystem);
+}
+
+void DataFileSystem::mount(const vfspp::IFileSystemPtr& fileSystem) {
+    Spellings spellings;
+    for (const auto& file : fileSystem->GetFilesList()) {
+        const std::string& path = file.VirtualPath();
+        if (std::string lower = toLowerAscii(path); lower != path) {
+            spellings.try_emplace(std::move(lower), path);
+        }
+    }
+    _spellings[fileSystem.get()] = std::move(spellings);
     _vfs->AddFileSystem("/", fileSystem);
+}
+
+std::optional<DataFileSystem::MountedFile> DataFileSystem::find(const std::filesystem::path& path) const {
+    const auto fileSystemsOpt = _vfs->GetFilesystems("/");
+    if (!fileSystemsOpt) {
+        return std::nullopt;
+    }
+    const std::string asked = PathUtils::toVfsPath(normalizeVfsPath(path));
+    const std::string lower = toLowerAscii(asked);
+
+    // The last data path that has the file wins, however it spells the name; the exact spelling only
+    // decides between two files of one data path, which a case-sensitive disk can hold.
+    const auto& fileSystems = fileSystemsOpt->get();
+    for (auto it = fileSystems.rbegin(); it != fileSystems.rend(); ++it) {
+        const auto& fileSystem = *it;
+        if (!fileSystem || !fileSystem->IsInitialized()) {
+            continue;
+        }
+        if (fileSystem->IsFileExists(asked)) {
+            return MountedFile{ fileSystem, asked };
+        }
+        if (lower != asked && fileSystem->IsFileExists(lower)) {
+            return MountedFile{ fileSystem, lower };
+        }
+        const auto spellings = _spellings.find(fileSystem.get());
+        if (spellings == _spellings.end()) {
+            continue;
+        }
+        if (const auto spelled = spellings->second.find(lower);
+            spelled != spellings->second.end() && fileSystem->IsFileExists(spelled->second)) {
+            return MountedFile{ fileSystem, spelled->second };
+        }
+    }
+    return std::nullopt;
 }
 
 std::optional<std::vector<uint8_t>> DataFileSystem::readRawBytes(const std::filesystem::path& path) const {
@@ -102,9 +158,12 @@ std::optional<std::vector<uint8_t>> DataFileSystem::readRawBytes(const std::file
         return std::nullopt;
     }
 
-    const std::filesystem::path vfsPath = normalizeVfsPath(path);
     try {
-        vfspp::IFilePtr file = _vfs->OpenFile(PathUtils::toVfsPath(vfsPath), vfspp::IFile::FileMode::Read);
+        const auto found = find(path);
+        if (!found) {
+            return std::nullopt;
+        }
+        vfspp::IFilePtr file = found->fileSystem->OpenFile(found->path, vfspp::IFile::FileMode::Read);
         if (!file || !file->IsOpened()) {
             return std::nullopt;
         }
@@ -130,9 +189,7 @@ bool DataFileSystem::exists(const std::filesystem::path& path) const {
         return false;
     }
 
-    const std::filesystem::path vfsPath = normalizeVfsPath(path);
-    vfspp::IFilePtr file = _vfs->OpenFile(PathUtils::toVfsPath(vfsPath), vfspp::IFile::FileMode::Read);
-    return file != nullptr;
+    return find(path).has_value();
 }
 
 std::vector<std::filesystem::path> DataFileSystem::list(const std::string& pattern) const {
@@ -141,14 +198,24 @@ std::vector<std::filesystem::path> DataFileSystem::list(const std::string& patte
         return {};
     }
 
-    const std::vector<std::string> allFiles = _vfs->ListAllFiles();
-    std::vector<std::filesystem::path> files(allFiles.begin(), allFiles.end());
+    // A file that several data paths have under differently spelled names is one file. The game's own
+    // lower-case spelling is kept where there is one, as it sorts last and replaces the others.
+    std::map<std::string, std::string> byName;
+    for (std::string& file : _vfs->ListAllFiles()) {
+        std::string lower = toLowerAscii(file);
+        byName[std::move(lower)] = std::move(file);
+    }
+    std::vector<std::filesystem::path> files;
+    files.reserve(byName.size());
+    for (const auto& [lower, file] : byName) {
+        files.emplace_back(file);
+    }
 
     if (pattern == "*" || pattern.empty()) {
         return files;
     }
 
-    const std::regex regex(globToRegexPattern(pattern));
+    const std::regex regex(globToRegexPattern(pattern), std::regex::ECMAScript | std::regex::icase);
     std::vector<std::filesystem::path> filtered;
     std::copy_if(files.begin(), files.end(), std::back_inserter(filtered),
         [&regex](const std::filesystem::path& file) {
@@ -177,18 +244,19 @@ void DataFileSystem::refresh() {
     for (const auto& fileSystem : mounts) {
         _vfs->RemoveFileSystem("/", fileSystem);
     }
+    _spellings.clear();
     for (const auto& fileSystem : mounts) {
         const auto native = std::dynamic_pointer_cast<vfspp::NativeFileSystem>(fileSystem);
         if (!native) {
-            _vfs->AddFileSystem("/", fileSystem); // DAT/other: immutable, reuse as-is
+            mount(fileSystem); // DAT/other: immutable, reuse as-is
             continue;
         }
         auto fresh = std::make_shared<vfspp::NativeFileSystem>("/", native->BasePath());
         if (fresh->Initialize()) {
-            _vfs->AddFileSystem("/", fresh);
+            mount(fresh);
         } else {
             spdlog::warn("DataFileSystem::refresh: failed to re-scan '{}'; keeping the stale mount", native->BasePath());
-            _vfs->AddFileSystem("/", fileSystem); // keep the old mount rather than dropping the path
+            mount(fileSystem); // keep the old mount rather than dropping the path
         }
     }
 }
@@ -226,30 +294,8 @@ std::optional<MountedSourceInfo> DataFileSystem::sourceInfo(const std::filesyste
         return std::nullopt;
     }
 
-    const std::string fullVfsPath = normalizeVfsPath(path).generic_string();
-
-    // Every mount is registered under the "/" alias and keys entries by virtual path, so the full VFS
-    // path is the lookup key for DAT and native filesystems alike.
-    const auto fileSystemsOpt = _vfs->GetFilesystems("/");
-    if (!fileSystemsOpt) {
-        return std::nullopt;
-    }
-
-    const auto& fileSystems = fileSystemsOpt->get();
-    for (auto it = fileSystems.rbegin(); it != fileSystems.rend(); ++it) {
-        const auto& fileSystem = *it;
-        if (!fileSystem || !fileSystem->IsInitialized()) {
-            continue;
-        }
-
-        if (!fileSystem->IsFileExists(fullVfsPath)) {
-            continue;
-        }
-
-        return describeMount(fileSystem);
-    }
-
-    return std::nullopt;
+    const auto found = find(path);
+    return found ? std::optional(describeMount(found->fileSystem)) : std::nullopt;
 }
 
 std::vector<MountedSourceInfo> DataFileSystem::mounts() const {

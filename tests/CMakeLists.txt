@@ -58,6 +58,7 @@ add_executable(general_tests
     general/test_reading_map.cpp
     general/test_hex_geometry.cpp
     general/test_hex_line.cpp
+    general/test_data_file_system.cpp
     general/test_exit_grid_direction.cpp
     general/test_pattern_stamper.cpp
     general/test_pattern_builder.cpp

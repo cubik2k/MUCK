@@ -69,10 +69,13 @@ bool hasFrmExtension(std::string_view filename) {
         || ext == ".fr3" || ext == ".fr4" || ext == ".fr5";
 }
 
-std::optional<Frm::FRM_TYPE> frmTypeForArtPath(std::string_view path) {
+std::optional<Frm::FRM_TYPE> frmTypeForArtPath(std::string_view artPath) {
+    // A mod's folder may be spelled "Art/Scenery".
+    std::string path(artPath);
+    std::ranges::transform(path, path.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     // frmTypeDescriptions is indexed in FRM_TYPE enum order, so the index is the type.
     for (size_t i = 0; i < frmTypeDescriptions.size(); ++i) {
-        if (path.find(frmTypeDescriptions[i].prefixPath) != std::string_view::npos) {
+        if (path.find(frmTypeDescriptions[i].prefixPath) != std::string::npos) {
             return static_cast<Frm::FRM_TYPE>(i);
         }
     }
@@ -136,6 +139,7 @@ std::optional<uint32_t> FrmResolver::resolveFid(const std::string& artPath) {
         normalized.erase(0, 1);
     }
     std::replace(normalized.begin(), normalized.end(), '\\', '/');
+    std::ranges::transform(normalized, normalized.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 
     const size_t lastSlash = normalized.find_last_of('/');
     const std::string filename = (lastSlash != std::string::npos) ? normalized.substr(lastSlash + 1) : normalized;

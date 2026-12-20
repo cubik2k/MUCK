@@ -5,6 +5,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <vfspp/VirtualFileSystem.hpp>
@@ -24,6 +25,9 @@ struct MountedSourceInfo {
 
 /**
  * @brief Thread-safe facade over the vfspp virtual file system.
+ *
+ * Names are matched without case, as the game does on Windows: the archives hold "scripts/scripts.lst",
+ * and a mod's data folder may well hold "Scripts/scripts.lst", which has to win all the same.
  *
  * Background loaders read game data concurrently with the main thread, but
  * vfspp's VirtualFileSystem mutates internal state (opened-file tracking, the
@@ -54,10 +58,23 @@ public:
     [[nodiscard]] std::vector<MountedSourceInfo> mounts() const;
 
 private:
+    // A mounted file: where it is, and its path as that mount spells it.
+    struct MountedFile {
+        vfspp::IFileSystemPtr fileSystem;
+        std::string path;
+    };
+    // The files of a mount whose path is not in lower case, by that path in lower case.
+    using Spellings = std::unordered_map<std::string, std::string>;
+
+    // Callers hold _mutex.
+    void mount(const vfspp::IFileSystemPtr& fileSystem);
+    [[nodiscard]] std::optional<MountedFile> find(const std::filesystem::path& path) const;
+
     static std::filesystem::path normalizeVfsPath(const std::filesystem::path& path);
     static std::string globToRegexPattern(const std::string& pattern);
 
     vfspp::VirtualFileSystemPtr _vfs;
+    std::unordered_map<const vfspp::IFileSystem*, Spellings> _spellings;
     mutable std::mutex _mutex;
 };
 
