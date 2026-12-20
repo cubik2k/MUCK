@@ -109,6 +109,9 @@ public:
     /// or nothing after saying why not.
     std::optional<QString> convertStampFromOtherGame(const QString& source, const QString& stampPath);
     TilePalettePanel* getTilePalettePanel() const { return _tilePalettePanel; }
+    /// The Selection panel, as the map's right-click menu shows and hides it.
+    [[nodiscard]] bool isSelectionPanelInView() const;
+    void setSelectionPanelInView(bool inView);
     FileBrowserPanel* getFileBrowserPanel() const { return _fileBrowserPanel; }
 
     // Bring a palette dock to the front of its tab group (used by the eyedropper so the picked
@@ -247,6 +250,8 @@ private:
     void applySelectionLayersFromMenu();
     // Set those checkboxes without applying them.
     void checkSelectionLayers(const SelectionLayers& layers);
+    // Shows in the Edit menu and the selection menu whether scroll blocker rectangles are being drawn.
+    void syncScrollBlockerRectangle(bool active);
     void setupToolModeActions();
     // Activate the Exit-Grids tool in its currently-selected sub-mode (the checked dropdown item),
     // or return to Select when `checked` is false. Updates the toolbar button text.
@@ -275,6 +280,8 @@ private:
     void connectMenuSignals();
     void updatePanelMenuActions();
     void updateElevationMenu(Map* map);
+    // Ctrl+1 to Ctrl+3: shows that elevation, or says that the map hasn't got it.
+    void switchToElevation(int elevation);
     void syncMenuStateToEditorWidget();
     void updateUndoRedoActions();
     // Enables "Fill Selection…" only when a map is open and the selection has a fillable layer
@@ -371,6 +378,7 @@ private:
     QMenuBar* _menuBar;
     QMenu* _fileMenu;
     QMenu* _editMenu;
+    QAction* _scrollBlockerRectangleAction = nullptr;
     QMenu* _viewMenu;
     QMenu* _panelsMenu;
     QMenu* _elevationMenu;

@@ -66,6 +66,7 @@ public:
         // Special modes
         std::function<void(sf::Vector2f worldPos)> onPlayerPositionSelect;
         std::function<void(sf::FloatRect area)> onScrollBlockerRectangle;
+        std::function<void()> onScrollBlockerRectangleCancel;
         std::function<void()> onTilePlacementCancel;
         std::function<void(sf::Vector2f worldPos)> onExitGridPlacement;
         std::function<void(sf::Vector2f worldPos)> onStampPattern;
@@ -204,6 +205,8 @@ private:
     // A finished left-button drag in DRAG_SELECTING: either a scroll-blocker rectangle or a normal
     // drag selection. Split out of handleMouseReleased to keep that switch's nesting shallow.
     void finishDragSelectRelease(sf::Vector2f worldPos);
+    // Esc or a right-click while scroll blocker rectangles are drawn: ends that. False when they aren't.
+    bool cancelScrollBlockerRectangle();
 
     // State
     Callbacks _callbacks;

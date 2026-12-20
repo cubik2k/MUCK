@@ -1,5 +1,6 @@
 #define QT_NO_EMIT
 #include "MainWindow.h"
+#include "ui/core/EditorHints.h"
 #include "Application.h"
 #include "version.h"
 #include "EditorWidget.h"
@@ -96,7 +97,9 @@
 #include <QMouseEvent>
 #include <QToolButton>
 #include <QIcon>
+#include <QShortcut>
 #include <QSignalBlocker>
+#include <QToolTip>
 #include <QTabWidget>
 #include <QFileDialog>
 #include <QFile>
@@ -569,7 +572,8 @@ void MainWindow::setupMenuBar() {
     addMenuAction(_editMenu, ":/icons/actions/deselect.svg", "&Deselect All", &MainWindow::deselectAllRequested, QKeySequence("Ctrl+D"), "Clear all selections");
 
     _editMenu->addSeparator();
-    addMenuAction(_editMenu, ":/icons/actions/scroll-blocker.svg", "Scroll &Blocker Rectangle", &MainWindow::toggleScrollBlockerRectangleMode, QKeySequence("B"), "Draw rectangle and place scroll blockers on borders");
+    _scrollBlockerRectangleAction = addMenuAction(_editMenu, ":/icons/actions/scroll-blocker.svg", "Scroll &Blocker Rectangle", &MainWindow::toggleScrollBlockerRectangleMode, QKeySequence("B"), "Draw rectangles and place scroll blockers on their borders, until B, Esc or a right-click");
+    _scrollBlockerRectangleAction->setCheckable(true);
     addMenuAction(_editMenu, ":/icons/actions/save.svg", "Save Selection as &Pattern...", &MainWindow::showSavePatternDialog, QKeySequence(), "Save the current selection as a reusable prefab pattern");
     addMenuAction(_editMenu, ":/icons/actions/open.svg", "S&tamp Pattern...", &MainWindow::showStampPatternDialog, QKeySequence(), "Load a prefab pattern and click to place it");
 #ifdef GECK_SCRIPTING_ENABLED
@@ -814,9 +818,9 @@ void MainWindow::setupMenuBar() {
     };
 
     const std::array<ElevationActionSpec, 3> elevationSpecs = { {
-        { &_elevation1Action, "Elevation &1", ELEVATION_1, true },
-        { &_elevation2Action, "Elevation &2", ELEVATION_2, false },
-        { &_elevation3Action, "Elevation &3", ELEVATION_3, false },
+        { &_elevation1Action, "Elevation &1\tCtrl+1", ELEVATION_1, true },
+        { &_elevation2Action, "Elevation &2\tCtrl+2", ELEVATION_2, false },
+        { &_elevation3Action, "Elevation &3\tCtrl+3", ELEVATION_3, false },
     } };
 
     for (const ElevationActionSpec& spec : elevationSpecs) {
@@ -828,6 +832,12 @@ void MainWindow::setupMenuBar() {
         elevationGroup->addAction(action);
         connect(action, &QAction::triggered, this, [this, elevation = spec.elevation]() { elevationChanged(elevation); });
         *spec.actionRef = action;
+
+        // The key is a shortcut of its own, not the action's: a greyed-out action's does nothing, and the key
+        // has to say that the map has no such elevation.
+        auto* shortcut = new QShortcut(QKeySequence(Qt::CTRL | static_cast<Qt::Key>(Qt::Key_1 + spec.elevation)), this);
+        shortcut->setAutoRepeat(false);
+        connect(shortcut, &QShortcut::activated, this, [this, elevation = spec.elevation]() { switchToElevation(elevation); });
     }
 
     // New art through the mod's own tools (Preferences > Mod Tools); see ui/assets/ModToolsRunner.h.
@@ -913,6 +923,29 @@ void MainWindow::applySelectionLayersFromMenu() {
     }
     _selectionModeAction->setText(text);
     _selectionModeAction->setStatusTip("Selecting: " + (parts.isEmpty() ? QString("nothing") : parts.join(", ")));
+}
+
+void MainWindow::syncScrollBlockerRectangle(bool active) {
+    _scrollBlockerRectangleAction->setChecked(active);
+    if (!_currentEditorWidget || !_floorLayerAction) {
+        return;
+    }
+
+    constexpr auto RECTANGLE = SelectionMode::SCROLL_BLOCKER_RECTANGLE;
+    if (active) {
+        checkSelectionLayers({ .floorTiles = false, .roofTiles = false, .objects = false, .objectKinds = 0 });
+        for (QAction* menuAction : _selectionModeMenu->actions()) {
+            if (menuAction->data().isValid()) {
+                menuAction->setChecked(menuAction->data().toInt() == static_cast<int>(RECTANGLE));
+            }
+        }
+        _selectionModeAction->setText(selectionModeToString(RECTANGLE));
+        _selectionModeAction->setStatusTip(QString());
+    } else if (_currentEditorWidget->getCurrentSelectionMode() == SelectionMode::ALL) {
+        // Back to the selection filter that was set before.
+        checkSelectionLayers(_currentEditorWidget->getActiveSelectionLayers());
+        applySelectionLayersFromMenu();
+    }
 }
 
 void MainWindow::checkSelectionLayers(const SelectionLayers& layers) {
@@ -1892,8 +1925,11 @@ void MainWindow::setupDockWidgets() {
             _currentEditorWidget->rotateSelectedObject();
     });
     connect(this, &MainWindow::toggleScrollBlockerRectangleMode, this, [this]() {
-        if (_currentEditorWidget)
+        if (_currentEditorWidget) {
             _currentEditorWidget->toggleScrollBlockerRectangleMode();
+        } else {
+            _scrollBlockerRectangleAction->setChecked(false); // the click ticked it, but there is no map
+        }
     });
 
     applyDefaultPanelDockLayout();
@@ -2641,6 +2677,8 @@ void MainWindow::connectToEditorWidget() {
             _hintLabel->setText(hint);
         }
     });
+    connect(_currentEditorWidget, &EditorWidget::scrollBlockerRectangleModeChanged, this, &MainWindow::syncScrollBlockerRectangle);
+    _scrollBlockerRectangleAction->setChecked(_currentEditorWidget->scrollBlockerRectangleActive());
     // The editor widget doesn't emit editorModeChanged on connect, so seed the
     // toolbar state from its current mode (e.g. after switching maps).
     syncToolModeActions(_currentEditorWidget->currentMode());
@@ -2897,6 +2935,31 @@ void MainWindow::updateMapInfo(Map* map) {
     }
 }
 
+void MainWindow::switchToElevation(int elevation) {
+    if (!_currentEditorWidget || !_currentEditorWidget->getMap()) {
+        showStatusMessage("Open a map first");
+        return;
+    }
+
+    const QString missing = missingElevationMessage(_currentEditorWidget->getMap()->getMapFile().header.flags, elevation);
+    if (!missing.isEmpty()) {
+        // The status bar is easy to miss, so it is said over the map as well.
+        constexpr int MESSAGE_MS = 4000;
+        constexpr int MESSAGE_TOP = 40;
+        showStatusMessage(missing);
+        QToolTip::showText(_currentEditorWidget->mapToGlobal(QPoint(_currentEditorWidget->width() / 3, MESSAGE_TOP)),
+            missing, _currentEditorWidget, {}, MESSAGE_MS);
+        return;
+    }
+
+    // Already there: switching again would only drop the selection.
+    if (_currentEditorWidget->getCurrentElevation() != elevation) {
+        const std::array<QAction*, 3> actions{ _elevation1Action, _elevation2Action, _elevation3Action };
+        actions.at(static_cast<std::size_t>(elevation))->trigger();
+    }
+    showStatusMessage(QStringLiteral("Elevation %1").arg(elevation + 1));
+}
+
 void MainWindow::updateElevationMenu(Map* map) {
     if (!map) {
         _elevation1Action->setDisabled(true);
@@ -2995,6 +3058,21 @@ void MainWindow::setupPanelsMenu() {
 
     for (const PanelToggleSpec& spec : panelToggleSpecs) {
         addPanelToggleAction(spec.label, spec.dock, *spec.actionRef);
+    }
+}
+
+bool MainWindow::isSelectionPanelInView() const {
+    // Qt keeps a dock that another tab covers "visible" and moves it out of the window, so ask what shows of it.
+    return _selectionDock && _selectionDock->isVisible() && !_selectionDock->visibleRegion().isEmpty();
+}
+
+void MainWindow::setSelectionPanelInView(bool inView) {
+    if (!_selectionDock) {
+        return;
+    }
+    _selectionDock->setVisible(inView);
+    if (inView) {
+        _selectionDock->raise(); // ahead of the panels it shares its tabs with
     }
 }
 
@@ -3201,6 +3279,7 @@ void MainWindow::closeCurrentMap() {
     _centralStack->removeWidget(_currentEditorWidget);
     _currentEditorWidget->deleteLater();
     _currentEditorWidget = nullptr;
+    _scrollBlockerRectangleAction->setChecked(false);
 
     _centralStack->setCurrentWidget(_welcomeWidget);
     clearWorldMapAction(); // the welcome screen is showing now, not the world map

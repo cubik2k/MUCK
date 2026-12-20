@@ -102,3 +102,25 @@ TEST_CASE("PasteClipboard hint advertises click to paste and how to leave", "[hi
     REQUIRE(hint.contains("Esc"));
     REQUIRE(hint.contains("right-click"));
 }
+
+TEST_CASE("The scroll blocker rectangle's hint says how to draw and how to leave", "[hints][scroll_blocker_rectangle]") {
+    const QString hint = geck::scrollBlockerRectangleHint();
+    CHECK(hint.contains("Drag"));
+    CHECK(hint.contains("Esc"));
+    CHECK(hint.contains("right-click"));
+    CHECK(hint.contains(QChar(0x00B7)));
+}
+
+TEST_CASE("An elevation the map hasn't got is named, with the ones it has", "[hints][elevation]") {
+    // MAP header flags: 0x2, 0x4 and 0x8 switch off elevations 1, 2 and 3
+    CHECK(geck::missingElevationMessage(0x0, 1).isEmpty());
+    CHECK(geck::missingElevationMessage(0xC, 0).isEmpty());
+
+    const QString onlyFirst = geck::missingElevationMessage(0xC, 1);
+    CHECK(onlyFirst.contains("no Elevation 2"));
+    CHECK(onlyFirst.contains("it has: 1)"));
+
+    const QString middleMissing = geck::missingElevationMessage(0x4, 1);
+    CHECK(middleMissing.contains("no Elevation 2"));
+    CHECK(middleMissing.contains("it has: 1, 3)"));
+}

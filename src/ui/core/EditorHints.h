@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 #include <QString>
 
 #include "ui/core/EditorMode.h"
@@ -16,5 +18,12 @@ namespace geck {
 // (ITool::statusHint(), one per line); when non-empty they are joined with the standard
 // separator, otherwise the generic PluginTool hint is returned.
 QString hintForContext(EditorMode mode, bool hasSelection, const QString& activeToolHint = {});
+
+// The hint while scroll blocker rectangles are drawn: a selection mode of EditorMode::Select, not a mode of its own.
+QString scrollBlockerRectangleHint();
+
+// What to tell the user who asks for an elevation (0 to 2) the map hasn't got, by the map header's flags;
+// empty when the map has it.
+QString missingElevationMessage(uint32_t mapFlags, int elevation);
 
 } // namespace geck

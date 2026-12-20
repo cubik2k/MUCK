@@ -73,6 +73,16 @@ void Object::setMapObject(std::shared_ptr<MapObject> newMapObject) {
 void Object::setSprite(sf::Sprite sprite) {
     // Selection is drawn as an outline keyed off _selected, so a swapped-in sprite needs no colour fix-up.
     _sprite = std::move(sprite);
+    _standIn = nullptr;
+}
+
+void Object::setStandInArt(const Frm& frm, sf::Sprite sprite) {
+    const Frame& frame = frm.directions().at(0).frames().at(0);
+    sprite.setTextureRect({ { 0, 0 }, { frame.width(), frame.height() } });
+    sprite.setPosition(_sprite.getPosition());
+    _sprite = std::move(sprite);
+    _standIn = &frm;
+    refreshPosition();
 }
 
 const sf::Sprite& Object::getSprite() const noexcept {
@@ -116,6 +126,13 @@ void Object::setHexPosition(const Hex& hex) {
 }
 
 void Object::placeSprite() {
+    if (_standIn != nullptr) {
+        const Frame& frame = _standIn->directions().at(0).frames().at(0);
+        _sprite.setPosition({ static_cast<float>(_hexX - (frame.width() / 2) + offsetX()),
+            static_cast<float>(_hexY - (frame.height() / 2) + offsetY()) });
+        return;
+    }
+
     // centre on the hex, then add the object's own pixel offset (MapObject x/y, the engine's
     // obj->x/y), which the engine adds wherever it draws or hit-tests an object
     // (fallout2-ce object.cc _obj_render_object, objectGetRect) and keeps on load
@@ -167,6 +184,10 @@ void Object::setDirection(ObjectDirection direction) {
 
     if (_mapObject != nullptr) {
         _mapObject->direction = _direction;
+    }
+
+    if (_standIn != nullptr) {
+        return; // the stand-in has one picture for every direction
     }
 
     auto first_frame = _frm->directions().at(_direction).frames().at(0);

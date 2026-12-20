@@ -42,6 +42,9 @@ private:
     int _hexY = 0;
     bool _hasHex = false;
 
+    // editor-only art drawn in place of the object's own (see setStandInArt)
+    const Frm* _standIn = nullptr;
+
 public:
     Object(const Frm* frm);
 
@@ -53,6 +56,11 @@ public:
     void setSprite(sf::Sprite sprite);
     [[nodiscard]] const sf::Sprite& getSprite() const noexcept;
     [[nodiscard]] sf::Sprite& getSprite() noexcept;
+
+    /// Draws this art, centred on the hex, instead of the object's own: for an object whose art shows nothing.
+    /// Only the picture changes; the MapObject keeps its art, direction and position. Setting a sprite ends it.
+    void setStandInArt(const Frm& frm, sf::Sprite sprite);
+    [[nodiscard]] bool hasStandInArt() const noexcept { return _standIn != nullptr; }
 
     void setFrm(const Frm* frm);
     [[nodiscard]] const Frm* getFrm() const noexcept { return _frm; }

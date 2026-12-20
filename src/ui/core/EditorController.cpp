@@ -17,6 +17,7 @@ EditorController::~EditorController() = default;
 void EditorController::initEditingCore(resource::GameResources& resources, EditingCoreCallbacks callbacks) {
     _renderingEngine = std::make_unique<RenderingEngine>(resources);
     _spriteLoader = std::make_unique<MapSpriteLoader>(resources, _session.hexgrid());
+    _spriteLoader->setShowLightMarkers(true);
     _commandHost = std::make_unique<CallbackCommandHost>(
         std::move(callbacks.refreshObjects),
         std::move(callbacks.undoStackChanged),

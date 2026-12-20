@@ -980,25 +980,10 @@ void EditorWidget::createNewMap() {
 }
 
 std::vector<int> EditorWidget::calculateRectangleBorderHexes(sf::FloatRect rectangle) {
-    sf::Vector2f topLeft = sf::Vector2f(rectangle.position.x, rectangle.position.y);
-    sf::Vector2f topRight = sf::Vector2f(rectangle.position.x + rectangle.size.x, rectangle.position.y);
-    sf::Vector2f bottomLeft = sf::Vector2f(rectangle.position.x, rectangle.position.y + rectangle.size.y);
-    sf::Vector2f bottomRight = sf::Vector2f(rectangle.position.x + rectangle.size.x, rectangle.position.y + rectangle.size.y);
-
-    int topLeftHex = _controller.viewport().worldPosToHexIndex(topLeft);
-    int topRightHex = _controller.viewport().worldPosToHexIndex(topRight);
-    int bottomLeftHex = _controller.viewport().worldPosToHexIndex(bottomLeft);
-    int bottomRightHex = _controller.viewport().worldPosToHexIndex(bottomRight);
-
-    if (!_session.hexgrid().containsPosition(topLeftHex)
-        || !_session.hexgrid().containsPosition(topRightHex)
-        || !_session.hexgrid().containsPosition(bottomLeftHex)
-        || !_session.hexgrid().containsPosition(bottomRightHex)) {
-        spdlog::warn("Rectangle contains invalid hex positions, skipping border calculation");
-        return {};
-    }
-
-    auto borderHexes = _session.hexgrid().rectangleBorderPositions(topLeftHex, topRightHex, bottomLeftHex, bottomRightHex);
+    // The ring follows the dragged screen rectangle, not the hex rows/columns through its corners
+    // (those run diagonally on screen).
+    auto borderHexes = _session.hexgrid().screenRectangleBorderPositions(rectangle.position.x, rectangle.position.y,
+        rectangle.position.x + rectangle.size.x, rectangle.position.y + rectangle.size.y);
 
     spdlog::debug("Calculated {} border hexes for rectangle ({}, {}, {}, {})",
         borderHexes.size(), rectangle.position.x, rectangle.position.y, rectangle.size.x, rectangle.size.y);
@@ -1936,6 +1921,11 @@ void EditorWidget::bindToolModeCallbacks(InputHandler::Callbacks& callbacks) {
         }
     };
 
+    callbacks.onScrollBlockerRectangleCancel = [this]() {
+        clearDragPreview(); // a rectangle being dragged is dropped, not placed
+        setSelectionMode(SelectionMode::ALL);
+    };
+
     callbacks.onEscape = [this]() {
         if (_mode == EditorMode::StampPattern) {
             setMode(EditorMode::Select);
@@ -2029,34 +2019,30 @@ void EditorWidget::createScrollBlockersFromHexes(const std::vector<int>& borderH
         return;
     }
 
+    // Hexes that already hold a scroll blocker on this elevation keep it rather than gaining a twin.
+    std::unordered_set<int> blocked;
+    for (const auto& existing : _session.map()->getMapFile().map_objects[_session.currentElevation()]) {
+        if (existing && existing->isScrollBlocker()) {
+            blocked.insert(existing->position);
+        }
+    }
+
+    auto& commands = _controller.commandController();
+    ScopedUndoBatch batch(commands, "Place Scroll Blockers");
     int scrollBlockersCreated = 0;
     for (int hexPos : borderHexes) {
+        if (blocked.contains(hexPos)) {
+            continue;
+        }
         auto scrollBlockerObject = createScrollBlockerObject(hexPos);
-
-        _session.map()->getMapFile().map_objects[_session.currentElevation()].push_back(scrollBlockerObject);
-
-        // Create visual object for immediate display
-        try {
-            std::string frmPath = _resources.frmResolver().resolve(scrollBlockerObject->frm_pid);
-            auto frm = _resources.repository().find<Frm>(frmPath);
-            if (!frm) {
-                frm = _resources.repository().load<Frm>(frmPath);
-            }
-
-            if (frm) {
-                auto object = std::make_shared<Object>(frm);
-                sf::Sprite sprite{ _resources.textures().get(frmPath) };
-                object->setSprite(std::move(sprite));
-                object->setDirection(static_cast<ObjectDirection>(scrollBlockerObject->direction));
-                if (auto hex = _session.hexgrid().getHexByPosition(static_cast<uint32_t>(hexPos)); hex.has_value()) {
-                    object->setHexPosition(hex->get());
-                }
-                object->setMapObject(scrollBlockerObject);
-                _session.objects().push_back(object);
-                scrollBlockersCreated++;
-            }
-        } catch (const std::exception& e) {
-            spdlog::warn("Failed to create visual scroll blocker object at hex {}: {}", hexPos, e.what());
+        auto object = pattern::buildSpriteObject(_resources, _session.hexgrid(), scrollBlockerObject->frm_pid,
+            hexPos, scrollBlockerObject->direction);
+        if (!object) {
+            continue;
+        }
+        object->setMapObject(scrollBlockerObject);
+        if (commands.registerObjectPlacement(scrollBlockerObject, object)) {
+            ++scrollBlockersCreated;
         }
     }
 
@@ -2233,10 +2219,22 @@ void EditorWidget::setSelectionMode(SelectionMode mode) {
         return;
     }
 
+    const bool wasRectangle = scrollBlockerRectangleActive();
+    const bool isRectangle = mode == SelectionMode::SCROLL_BLOCKER_RECTANGLE;
+    if (isRectangle) {
+        setMode(EditorMode::Select); // the rectangle is drawn with the plain cursor: leave any other tool
+        clearSelection();            // or a drag started on a selected object would move it
+        // Auto-enable scroll blocker visibility so the user can see what they are placing
+        _session.visibility().showScrollBlockers = true;
+    }
+
     _currentSelectionMode = mode;
 
     if (_inputHandler) {
         _inputHandler->setSelectionMode(_currentSelectionMode);
+    }
+    if (wasRectangle != isRectangle) {
+        notifyScrollBlockerRectangle();
     }
 
     // Keep the current selection across a type change; the add/deselect paths are mode-aware.
@@ -2246,6 +2244,7 @@ void EditorWidget::setSelectionMode(SelectionMode mode) {
 void EditorWidget::setActiveSelectionLayers(SelectionLayers layers) {
     // Combinable-layer selection is the ALL mode restricted to the chosen layers. Switch to ALL
     // and apply the layer set; the selection itself is left untouched (additive/subtractive).
+    const bool wasRectangle = scrollBlockerRectangleActive();
     _currentSelectionMode = SelectionMode::ALL;
     if (_inputHandler) {
         _inputHandler->setSelectionMode(_currentSelectionMode);
@@ -2256,6 +2255,9 @@ void EditorWidget::setActiveSelectionLayers(SelectionLayers layers) {
     _session.selectionManager()->setActiveLayers(layers);
     spdlog::debug("Selection layers set to: floor={} roof={} objects={} kinds={:#x}",
         layers.floorTiles, layers.roofTiles, layers.objects, layers.objectKinds);
+    if (wasRectangle) {
+        notifyScrollBlockerRectangle(); // last, so that listeners see the new layers
+    }
 }
 
 SelectionLayers EditorWidget::getActiveSelectionLayers() const {
@@ -2266,24 +2268,12 @@ SelectionLayers EditorWidget::getActiveSelectionLayers() const {
 }
 
 void EditorWidget::toggleScrollBlockerRectangleMode() {
-    if (_currentSelectionMode == SelectionMode::SCROLL_BLOCKER_RECTANGLE) {
-        _currentSelectionMode = SelectionMode::ALL;
-        spdlog::debug("Scroll blocker rectangle mode disabled, switched to ALL mode");
-    } else {
-        _currentSelectionMode = SelectionMode::SCROLL_BLOCKER_RECTANGLE;
-        // Auto-enable scroll blocker visibility so the user can see what they are placing
-        if (!_session.visibility().showScrollBlockers) {
-            _session.visibility().showScrollBlockers = true;
-            spdlog::debug("Automatically enabled scroll blocker visibility");
-        }
-        spdlog::debug("Scroll blocker rectangle mode enabled");
-    }
+    setSelectionMode(scrollBlockerRectangleActive() ? SelectionMode::ALL : SelectionMode::SCROLL_BLOCKER_RECTANGLE);
+}
 
-    if (_inputHandler) {
-        _inputHandler->setSelectionMode(_currentSelectionMode);
-    }
-
-    _session.selectionManager()->clearSelection();
+void EditorWidget::notifyScrollBlockerRectangle() {
+    Q_EMIT scrollBlockerRectangleModeChanged(scrollBlockerRectangleActive());
+    emitHintChanged();
 }
 
 void EditorWidget::rotateSelectedObject() {
@@ -2887,11 +2877,27 @@ void EditorWidget::showObjectContextMenu(sf::Vector2f worldPos, sf::Vector2i scr
             }
         }
     }
+    // The one selected thing's own panel, as in View > Panels > Selection: ticked while it is in view.
+    if (_mainWindow && current.items.size() == 1) {
+        menu.addSeparator();
+        QAction* action = menu.addAction("Selection Pane&l");
+        action->setCheckable(true);
+        action->setChecked(_mainWindow->isSelectionPanelInView());
+        connect(action, &QAction::triggered, this, [this](bool checked) { _mainWindow->setSelectionPanelInView(checked); });
+    }
     menu.exec(_sfmlWidget->mapToGlobal(QPoint(screenPos.x, screenPos.y)));
 }
 
 void EditorWidget::changeElevation(int elevation) {
     if (elevation >= ELEVATION_1 && elevation <= ELEVATION_3) {
+        // The selection holds the previous elevation's objects and tiles, so Delete or Rotate would
+        // act on things no longer shown. A spatial script selected on the target elevation (the
+        // Scripts panel selects one before revealing it) survives.
+        clearSelection();
+        if (const auto spatial = spatialScriptInfo(_session.selectedSpatialScriptSid());
+            !spatial || spatial->elevation != elevation) {
+            setSelectedSpatialScript(MapScript::NONE);
+        }
         _session.setCurrentElevation(elevation);
         // Edge zones are per-elevation, so a selected zone index doesn't carry across elevations.
         _selectedEdgeZone = -1;
@@ -2925,6 +2931,10 @@ void EditorWidget::clearSelection() {
 }
 
 void EditorWidget::setMode(EditorMode mode, int tileIndex, bool isRoof) {
+    if (scrollBlockerRectangleActive()) {
+        setSelectionMode(SelectionMode::ALL); // picking any tool, Select too, ends the scroll blocker rectangle
+    }
+
     const EditorMode previousMode = _mode;
     _mode = mode;
 
@@ -3028,6 +3038,9 @@ void EditorWidget::emitHintChanged() {
 }
 
 QString EditorWidget::currentHintText() const {
+    if (scrollBlockerRectangleActive()) {
+        return scrollBlockerRectangleHint();
+    }
     const auto* manager = _session.selectionManager();
     const bool hasSelection = manager && !manager->getCurrentSelection().isEmpty();
     // While a registered tool runs, the tool describes its own keys (falling back to the

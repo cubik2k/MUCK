@@ -62,6 +62,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QShortcut>
 #include <QTimer>
 
 namespace {
@@ -790,6 +791,39 @@ TEST_CASE("MainWindow panel toggles stay wired in the no-map layout", "[qt][main
     REQUIRE_FALSE(selectionAction->isChecked());
 }
 
+TEST_CASE("The right-click menu's Selection panel command keeps the View menu in step", "[qt][mainwindow][selection_panel]") {
+    removeTestSettings();
+
+    auto resources = std::make_shared<geck::resource::GameResources>();
+    geck::MainWindow window(resources, std::make_shared<geck::Settings>());
+    window.show();
+    QTest::qWait(250);
+
+    auto* dock = window.findChild<QDockWidget*>("SelectionDock");
+    auto* other = window.findChild<QDockWidget*>("FileBrowserDock");
+    auto* viewAction = findAction(window, "Selection");
+    REQUIRE(dock != nullptr);
+    REQUIRE(other != nullptr);
+    REQUIRE(viewAction != nullptr);
+    REQUIRE_FALSE(window.isSelectionPanelInView());
+
+    window.setSelectionPanelInView(true);
+    CHECK(QTest::qWaitFor([&window]() { return window.isSelectionPanelInView(); }, 2000));
+    CHECK(viewAction->isChecked());
+
+    // Open but behind another tab is not in view, and asking for it brings it to the front.
+    window.tabifyDockWidget(dock, other);
+    other->show();
+    other->raise();
+    CHECK(QTest::qWaitFor([&window]() { return !window.isSelectionPanelInView(); }, 2000));
+    window.setSelectionPanelInView(true);
+    CHECK(QTest::qWaitFor([&window]() { return window.isSelectionPanelInView(); }, 2000));
+
+    window.setSelectionPanelInView(false);
+    CHECK(QTest::qWaitFor([&window]() { return !window.isSelectionPanelInView(); }, 2000));
+    CHECK_FALSE(viewAction->isChecked());
+}
+
 // File > Close Map returns to the welcome screen. It must exist with the standard Close shortcut,
 // and triggering it with nothing open must be a safe no-op (no editor spawned, no crash) — the
 // handler guards on hasActiveMap() before touching the teardown path.
@@ -811,6 +845,30 @@ TEST_CASE("File menu offers Close Map, and closing with no map open is a safe no
     closeMap->trigger();
     QApplication::processEvents();
 
+    CHECK(window.findChildren<geck::EditorWidget*>().isEmpty());
+}
+
+TEST_CASE("Ctrl+1 to Ctrl+3 ask for an elevation, and do no harm with no map open", "[qt][mainwindow][elevation]") {
+    removeTestSettings();
+
+    auto resources = std::make_shared<geck::resource::GameResources>();
+    geck::MainWindow window(resources, std::make_shared<geck::Settings>());
+
+    for (const Qt::Key key : { Qt::Key_1, Qt::Key_2, Qt::Key_3 }) {
+        const QKeySequence sequence(Qt::CTRL | key);
+        int found = 0;
+        for (QShortcut* shortcut : window.findChildren<QShortcut*>()) {
+            if (shortcut->key() == sequence) {
+                ++found;
+                Q_EMIT shortcut->activated();
+            }
+        }
+        CHECK(found == 1);
+        // no action may have the same key: Qt would run neither
+        for (const QAction* action : window.findChildren<QAction*>()) {
+            CHECK_FALSE(action->shortcuts().contains(sequence));
+        }
+    }
     CHECK(window.findChildren<geck::EditorWidget*>().isEmpty());
 }
 
@@ -1322,6 +1380,19 @@ TEST_CASE("EditorWidget switches between the two exit-grid sub-modes", "[qt][exi
 
     editor->setMode(geck::EditorMode::Select);
     CHECK(editor->currentMode() == geck::EditorMode::Select);
+}
+
+TEST_CASE("The scroll blocker rectangle can't be switched on with no map open", "[qt][mainwindow][scroll_blocker_rectangle]") {
+    removeTestSettings();
+
+    auto resources = std::make_shared<geck::resource::GameResources>();
+    geck::MainWindow window(resources, std::make_shared<geck::Settings>());
+
+    auto* action = findAction(window, "Scroll Blocker Rectangle");
+    REQUIRE(action != nullptr);
+    REQUIRE(action->isCheckable());
+    action->trigger();
+    CHECK_FALSE(action->isChecked());
 }
 
 TEST_CASE("MapInfoPanel edits a global variable value and persists it to the map's .gam", "[qt][mapinfo]") {

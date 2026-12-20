@@ -426,6 +426,65 @@ TEST_CASE("InputHandler sends Ctrl+C, Ctrl+X and Ctrl+V to the clipboard callbac
     CHECK(pastes == 1);
 }
 
+TEST_CASE("InputHandler leaves the scroll blocker rectangle on Esc and on a right-click, not on a right-drag", "[input][scroll_blocker_rectangle]") {
+    Harness h;
+    int cancels = 0;
+    int rectangles = 0;
+    int menus = 0;
+    int escapes = 0;
+    InputHandler::Callbacks cb;
+    cb.onScrollBlockerRectangleCancel = [&] { ++cancels; };
+    cb.onScrollBlockerRectangle = [&](sf::FloatRect) { ++rectangles; };
+    cb.onContextMenu = [&](sf::Vector2f, sf::Vector2i) { ++menus; };
+    cb.onEscape = [&] { ++escapes; };
+    h.handler.setCallbacks(cb);
+
+    const auto release = [&h](sf::Mouse::Button button, int x, int y) {
+        sf::Event::MouseButtonReleased released;
+        released.button = button;
+        released.position = { x, y };
+        h.handler.handleEvent(sf::Event(released), h.target, h.view);
+    };
+
+    h.handler.setSelectionMode(geck::SelectionMode::SCROLL_BLOCKER_RECTANGLE);
+
+    // A drag places blockers and the tool stays on for the next one.
+    h.leftClick(100, 100);
+    h.mouseMove(200, 180);
+    release(sf::Mouse::Button::Left, 200, 180);
+    CHECK(rectangles == 1);
+    CHECK(cancels == 0);
+
+    // A right-drag pans the map and leaves the tool on.
+    h.rightClick(100, 100);
+    h.mouseMove(160, 140);
+    release(sf::Mouse::Button::Right, 160, 140);
+    CHECK(cancels == 0);
+
+    h.rightClick(100, 100);
+    release(sf::Mouse::Button::Right, 100, 100);
+    CHECK(cancels == 1);
+    CHECK(menus == 0);
+
+    // Esc in the middle of a drag drops that rectangle: letting the button go places nothing.
+    h.leftClick(100, 100);
+    h.mouseMove(200, 180);
+    h.pressKey(sf::Keyboard::Key::Escape);
+    CHECK(cancels == 2);
+    CHECK(escapes == 0);
+    release(sf::Mouse::Button::Left, 200, 180);
+    CHECK(rectangles == 1);
+
+    // With the tool off, both keep their usual meaning.
+    h.handler.setSelectionMode(geck::SelectionMode::ALL);
+    h.pressKey(sf::Keyboard::Key::Escape);
+    h.rightClick(100, 100);
+    release(sf::Mouse::Button::Right, 100, 100);
+    CHECK(cancels == 2);
+    CHECK(escapes == 1);
+    CHECK(menus == 1);
+}
+
 TEST_CASE("InputHandler opens the context menu on a right-click but not on a right-drag", "[input][clipboard]") {
     Harness h;
     int menus = 0;

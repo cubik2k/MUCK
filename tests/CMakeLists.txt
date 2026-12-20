@@ -50,6 +50,7 @@ add_executable(general_tests
     general/test_spatial_index.cpp
     general/test_object_queries.cpp
     general/test_object_offset.cpp
+    general/test_light_markers.cpp
     general/test_object_order.cpp
     general/test_game_draw_order.cpp
     general/test_item_amount.cpp

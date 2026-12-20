@@ -107,6 +107,11 @@ namespace FileFormat {
     constexpr int FALLOUT2_MAP_VERSION = 20;         ///< Standard Fallout 2 map version
 }
 
+namespace LightSources {
+    /// Proto 141 (scenery) - Light Source, drawn with art/scenery/block.frm, which shows nothing.
+    constexpr uint32_t LIGHT_SOURCE_PID = 0x02000000 | 141;
+}
+
 // Wall Blocker constants
 namespace WallBlockers {
     // The invisible, single-hex, movement-blocking marker real Fallout 2 maps place to seal

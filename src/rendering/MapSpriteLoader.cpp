@@ -3,6 +3,8 @@
 #include "editor/HexagonGrid.h"
 #include "editor/Object.h"
 #include "editor/helper/ObjectQueries.h"
+#include "format/frm/Direction.h"
+#include "format/frm/Frame.h"
 #include "format/frm/Frm.h"
 #include "format/map/Map.h"
 #include "format/map/MapObject.h"
@@ -17,6 +19,28 @@
 #include <spdlog/spdlog.h>
 
 namespace geck {
+
+namespace {
+
+    // Whether an object's art has no visible pixel, whichever way it faces (palette index 0 is transparent).
+    bool drawsNothing(const Frm& frm) {
+        for (const Direction& direction : frm.directions()) {
+            if (direction.frames().empty()) {
+                continue;
+            }
+            const Frame& frame = direction.frames().front();
+            for (uint16_t y = 0; y < frame.height(); ++y) {
+                for (uint16_t x = 0; x < frame.width(); ++x) {
+                    if (frame.index(x, y) != 0) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+} // namespace
 
 void MapSpriteLoader::LoadingErrors::clear() {
     objectsSkipped = 0;
@@ -151,6 +175,7 @@ void MapSpriteLoader::loadObjectSprites(
             if (auto hex = _hexgrid.getHexByPosition(object->position); hex.has_value()) {
                 sceneObject->setHexPosition(hex->get());
             }
+            markInvisibleLight(*sceneObject);
 
             objects.emplace_back(std::move(sceneObject));
             objectsLoaded++;
@@ -190,6 +215,7 @@ void MapSpriteLoader::appendObjectSprite(
         return;
     }
 
+    markInvisibleLight(*object);
     objects.push_back(object);
     createWallBlockerOverlay(mapObject, mapObject->position, wallBlockerOverlays);
 }
@@ -276,6 +302,27 @@ void MapSpriteLoader::createWallBlockerOverlay(
         wallBlockerOverlays.push_back(std::move(overlaySprite));
     } catch (const std::exception& e) {
         spdlog::warn("Failed to create wall blocker overlay for object at hex {}: {}", hexPosition, e.what());
+    }
+}
+
+void MapSpriteLoader::markInvisibleLight(Object& object) const {
+    if (!_showLightMarkers || !object.hasMapObject() || object.hasStandInArt() || object.getFrm() == nullptr) {
+        return;
+    }
+    // A Light Source just placed has no radius or intensity yet, so its proto counts as well as its light.
+    const bool isLight = object.hasLight() || object.getMapObject().pro_pid == LightSources::LIGHT_SOURCE_PID;
+    if (!isLight || !drawsNothing(*object.getFrm())) {
+        return;
+    }
+
+    try {
+        const std::string path{ ResourcePaths::Frm::LIGHT };
+        const Frm* marker = _resources.repository().load<Frm>(path);
+        if (marker != nullptr) {
+            object.setStandInArt(*marker, sf::Sprite{ _resources.textures().get(path) });
+        }
+    } catch (const std::exception& e) {
+        spdlog::warn("Failed to show the light marker at hex {}: {}", object.getMapObject().position, e.what());
     }
 }
 

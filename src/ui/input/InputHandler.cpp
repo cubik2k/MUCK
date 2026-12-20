@@ -241,6 +241,9 @@ void InputHandler::handleMouseReleased(const sf::Event::MouseButtonReleased& eve
     } else if (event.button == sf::Mouse::Button::Right) {
         if (_currentAction == EditorAction::PANNING) {
             _currentAction = EditorAction::NONE;
+            if (!_panMoved && cancelScrollBlockerRectangle()) {
+                return; // a right-click ends the rectangle tool, a right-drag pans as ever
+            }
             if (!_panMoved && _mode == EditorMode::Select && _callbacks.onContextMenu) {
                 _callbacks.onContextMenu(worldPos, event.position);
             }
@@ -346,6 +349,8 @@ void InputHandler::handleKeyPressed(const sf::Event::KeyPressed& event) {
         if (_mode == EditorMode::MarkExits) {
             // Esc abandons the in-progress "Draw edge" line and drops the tool.
             cancelExitGridLine();
+        } else if (cancelScrollBlockerRectangle()) {
+            return;
         } else if (_currentAction == EditorAction::OBJECT_MOVING && _callbacks.onObjectDragCancel) {
             _callbacks.onObjectDragCancel();
             _currentAction = EditorAction::NONE;
@@ -422,6 +427,17 @@ void InputHandler::handleKeyPressed(const sf::Event::KeyPressed& event) {
 
 void InputHandler::handleKeyReleased(const sf::Event::KeyReleased&) {
     // Currently no key release handling needed
+}
+
+bool InputHandler::cancelScrollBlockerRectangle() {
+    if (_mode != EditorMode::Select || _selectionMode != SelectionMode::SCROLL_BLOCKER_RECTANGLE
+        || !_callbacks.onScrollBlockerRectangleCancel) {
+        return false;
+    }
+    _currentAction = EditorAction::NONE; // releasing the button afterwards must place nothing
+    _isDragging = false;
+    _callbacks.onScrollBlockerRectangleCancel();
+    return true;
 }
 
 void InputHandler::finishDragSelectRelease(sf::Vector2f worldPos) {

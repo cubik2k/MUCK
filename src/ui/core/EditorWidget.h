@@ -171,6 +171,7 @@ public:
     void putSelectedOnTop();
     void changeElevation(int elevation);
     void toggleScrollBlockerRectangleMode();
+    [[nodiscard]] bool scrollBlockerRectangleActive() const { return _currentSelectionMode == SelectionMode::SCROLL_BLOCKER_RECTANGLE; }
 
     // Player position selection
     void enterPlayerPositionSelectionMode();
@@ -457,6 +458,8 @@ signals:
     /// The contextual status-bar key-hint changed because the mode or the selection changed.
     /// MainWindow shows it on a permanent status-bar label (separate from transient messages).
     void hintChanged(const QString& hint);
+    /// Drawing scroll blocker rectangles began or ended, whichever way: the key, a menu, Esc, another tool.
+    void scrollBlockerRectangleModeChanged(bool active);
     /// Right-click asked the mod tools for something about the one selected object's proto: a
     /// ModAssetAction (as int) and the PID. MainWindow runs it through ModToolsRunner.
     void modAssetActionRequested(int action, quint32 pid);
@@ -479,6 +482,7 @@ private:
     // Recompute the contextual key-hint from the current mode + selection and emit hintChanged.
     // Called whenever either changes (mode switch, selection callback) so the status bar stays current.
     void emitHintChanged();
+    void notifyScrollBlockerRectangle();
 
     // Center the view on a hex position (shared by centerViewOnPlayerPosition and revealScriptObject).
     void centerViewOnHex(uint32_t hexPosition);

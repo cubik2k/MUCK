@@ -57,13 +57,19 @@ public:
 
     const LoadingErrors& lastLoadErrors() const { return _lastLoadErrors; }
 
+    /// Whether a light source whose own art draws nothing (the Light Source scenery) shows as the editor's light
+    /// marker, so it can be seen and clicked. Off by default: rendered pictures of a map stay as the game draws it.
+    void setShowLightMarkers(bool show) { _showLightMarkers = show; }
+
 private:
     void createWallBlockerOverlay(const std::shared_ptr<MapObject>& mapObject, int hexPosition, std::vector<sf::Sprite>& wallBlockerOverlays) const;
+    void markInvisibleLight(Object& object) const;
     static const sf::Texture& blankTexture();
 
     resource::GameResources& _resources;
     const HexagonGrid& _hexgrid;
     LoadingErrors _lastLoadErrors;
+    bool _showLightMarkers = false;
 };
 
 } // namespace geck

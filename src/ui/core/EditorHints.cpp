@@ -75,4 +75,28 @@ QString hintForContext(EditorMode mode, bool hasSelection, const QString& active
     return QString();
 }
 
+QString scrollBlockerRectangleHint() {
+    return joinHints({ QStringLiteral("Drag: place scroll blockers"),
+        QStringLiteral("B / Esc / right-click: done") });
+}
+
+QString missingElevationMessage(uint32_t mapFlags, int elevation) {
+    // MAP header flag bits 0x2/0x4/0x8: a set bit means that the map hasn't got that elevation.
+    constexpr int ELEVATIONS = 3;
+    const auto has = [mapFlags](int index) { return (mapFlags & (0x2u << index)) == 0; };
+    if (elevation < 0 || elevation >= ELEVATIONS || has(elevation)) {
+        return QString();
+    }
+
+    QStringList present;
+    for (int index = 0; index < ELEVATIONS; ++index) {
+        if (has(index)) {
+            present << QString::number(index + 1);
+        }
+    }
+    return QStringLiteral("This map has no Elevation %1 (it has: %2). Tick it in the Map Info panel to add it.")
+        .arg(elevation + 1)
+        .arg(present.isEmpty() ? QStringLiteral("none") : present.join(QStringLiteral(", ")));
+}
+
 } // namespace geck
