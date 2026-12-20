@@ -2,6 +2,26 @@
 
 Modified from [HogLord69/MUCK](https://github.com/HogLord69/MUCK), commit `87ae844` of 2026-12-19, under the same [Apache License 2.0](LICENSE). The history of this repository shows each change line by line.
 
+## 1.1.1 (2026-12-20)
+
+### Added
+
+- **Ctrl+1**, **Ctrl+2** and **Ctrl+3** switch to elevation 1, 2 and 3, as in gecko. When the map has no such elevation, a message over the map and in the status bar says so. Files: `src/ui/core/MainWindow.h`, `src/ui/core/MainWindow.cpp`, `src/ui/core/EditorHints.h`, `src/ui/core/EditorHints.cpp`, `tests/qt/test_editor_hints.cpp`, `tests/qt/test_ui_regressions.cpp`.
+- The scroll blocker rectangle shows that it is on: a tick in the Edit menu, the selection menu's text and a hint in the status bar. **Esc**, a right-click or another tool ends it, besides **B**, and the selection filter set before comes back. Files: `src/ui/input/InputHandler.h`, `src/ui/input/InputHandler.cpp`, `src/ui/core/EditorWidget.h`, `src/ui/core/EditorWidget.cpp`, `src/ui/core/MainWindow.h`, `src/ui/core/MainWindow.cpp`, `src/ui/core/EditorHints.h`, `src/ui/core/EditorHints.cpp`, `tests/qt/test_input_handler.cpp`, `tests/qt/test_editor_hints.cpp`, `tests/qt/test_ui_regressions.cpp`.
+- **Selection Panel** on the map's right-click menu, when one thing is selected: opens the panel, or brings it in front of the tabs that cover it, and hides it when it is in view. Files: `src/ui/core/MainWindow.h`, `src/ui/core/MainWindow.cpp`, `src/ui/core/EditorWidget.cpp`, `tests/qt/test_ui_regressions.cpp`.
+
+### Fixed
+
+- The dialogue editor could show the wrong talking head or background: when another was picked while one was still loading, the late answer replaced it. By [cambragol](https://github.com/cambragol/MUCK), commit `1144044`. File: `src/ui/dialogs/DialogueEditorDialog.cpp`.
+- The scroll blocker rectangle ran diagonally instead of along the dragged rectangle. It follows the rectangle now, is undone in one step, and skips hexes that already hold a scroll blocker. From [gecko](https://github.com/JanSimek/gecko), commit `a89e980`. Files: `src/editor/HexagonGrid.h`, `src/editor/HexagonGrid.cpp`, `src/ui/core/EditorWidget.cpp`, `tests/general/test_hexagon_grid.cpp`.
+- What was selected on one elevation stayed selected after a change to another, so Delete or Rotate could act on objects out of sight. From gecko, the same commit. File: `src/ui/core/EditorWidget.cpp`.
+- Messages in `.msg` files whose text runs over several lines were lost. From gecko, commit `9e9ad0a`. Files: `src/reader/msg/MsgReader.cpp`, `tests/general/test_msg_roundtrip.cpp`, `tests/general/test_reading_msg.cpp`.
+- Light sources were invisible and could not be clicked, as their art is one transparent pixel. The editor shows a marker on their hex; the map and pictures made of it are unchanged. After the description of gecko's pull request 183. Files: `src/editor/Object.h`, `src/editor/Object.cpp`, `src/rendering/MapSpriteLoader.h`, `src/rendering/MapSpriteLoader.cpp`, `src/ui/core/EditorController.cpp`, `src/util/Constants.h`, `tests/CMakeLists.txt`, `tests/general/test_light_markers.cpp`.
+
+### Version
+
+- The version, and what it adds, in `CMakeLists.txt`, `README.md` and `src/ui/dialogs/AboutDialog.cpp`.
+
 ## 1.1.0 (2026-12-20)
 
 ### Added

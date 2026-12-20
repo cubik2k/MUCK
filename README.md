@@ -1,6 +1,6 @@
 # M.U.C.K., cubik2k's fork
 
-This is a modified version of [HogLord69's M.U.C.K.](https://github.com/HogLord69/MUCK), which is built on [gecko](https://github.com/JanSimek/gecko), Jan Simek's Fallout 2 map editor. Version 1.1.0 changes how things are selected on the map, and how a mod's files are read. [CHANGES.md](CHANGES.md) lists the changes and the files they are in. Please report problems with them [here](https://github.com/cubik2k/MUCK/issues), not to the original's authors.
+This is a modified version of [HogLord69's M.U.C.K.](https://github.com/HogLord69/MUCK), which is built on [gecko](https://github.com/JanSimek/gecko), Jan Simek's Fallout 2 map editor. It changes how things are selected and placed on the map, and how a mod's files are read. [CHANGES.md](CHANGES.md) lists the changes and the files they are in. Please report problems with them [here](https://github.com/cubik2k/MUCK/issues), not to the original's authors.
 
 ### Selecting by kind
 
@@ -18,6 +18,13 @@ Alt or Shift adds to the selection, and Ctrl takes out. The same is on the right
 - A wall brings its invisible blockers along, and its doors when the filter lets them through.
 - A room is found by its walls, not by its tiles, so it works on a new building whose floor is still the ground's. Doors and openings up to four hexes wide count as closed. Where no walls close a place, the floor of the same tiles is selected instead.
 - To give a room its own floor: double-click it, pick a tile in the Tile Palette, and click the map.
+
+### Working on the map
+
+- **Light sources** show a marker on their hex, so they can be seen, clicked and deleted. Their own art is one transparent pixel. The marker is the editor's alone: the game and pictures made of the map don't show it.
+- **Scroll blocker rectangle**: press **B** and drag. The blockers follow the box, one undo takes them back, and **B**, **Esc** or a right-click ends it.
+- **Ctrl+1**, **Ctrl+2** and **Ctrl+3** switch to elevation 1, 2 and 3, and say so when the map hasn't got it.
+- **Selection Panel** on the right-click menu of the one selected thing opens its panel, or hides it.
 
 ### A mod's files in any case
 
