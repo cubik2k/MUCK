@@ -25,6 +25,49 @@ enum class SelectionMode : int {
 };
 
 /**
+ * @brief The kinds of object the selection filter tells apart (selection/ObjectKind.h decides which
+ * kind an object is).
+ */
+enum class ObjectKind : unsigned {
+    CRITTER,
+    SCENERY,
+    ITEM,
+    WALL,
+    EXIT_GRID,
+    BLOCKER, ///< scroll blockers and the invisible blocking hexes
+    OTHER,   ///< the remaining misc pieces
+
+    NUM_KINDS
+};
+
+/// A set of ObjectKind values, one bit each.
+using ObjectKinds = unsigned;
+
+constexpr ObjectKinds objectKindBit(ObjectKind kind) { return 1u << static_cast<unsigned>(kind); }
+constexpr ObjectKinds ALL_OBJECT_KINDS = objectKindBit(ObjectKind::NUM_KINDS) - 1u;
+
+inline const char* objectKindToString(ObjectKind kind) {
+    switch (kind) {
+        case ObjectKind::CRITTER:
+            return "Critters";
+        case ObjectKind::SCENERY:
+            return "Scenery";
+        case ObjectKind::ITEM:
+            return "Items";
+        case ObjectKind::WALL:
+            return "Walls";
+        case ObjectKind::EXIT_GRID:
+            return "Exit Grids";
+        case ObjectKind::BLOCKER:
+            return "Blockers";
+        case ObjectKind::OTHER:
+            return "Other";
+        default:
+            return "Unknown";
+    }
+}
+
+/**
  * @brief The combinable layer categories of a mixed (ALL-mode) selection.
  *
  * Lets the user pick any combination of layers to select (e.g. roof + floor tiles) instead of
@@ -36,9 +79,13 @@ struct SelectionLayers {
     bool floorTiles = true;
     bool roofTiles = true;
     bool objects = true;
+    ObjectKinds objectKinds = ALL_OBJECT_KINDS; ///< narrows `objects` to some kinds
+
+    /// Whether objects of @p kind are selected.
+    bool selects(ObjectKind kind) const { return objects && (objectKinds & objectKindBit(kind)) != 0; }
 
     bool any() const { return floorTiles || roofTiles || objects; }
-    bool all() const { return floorTiles && roofTiles && objects; }
+    bool all() const { return floorTiles && roofTiles && objects && objectKinds == ALL_OBJECT_KINDS; }
 };
 
 /**

@@ -1,5 +1,6 @@
 #include "SelectionManager.h"
 #include "SelectionDataProvider.h"
+#include "selection/ObjectKind.h"
 #include "viewport/ViewportController.h"
 #include "format/map/MapObject.h"
 #include "util/Constants.h"
@@ -78,7 +79,9 @@ std::vector<SelectedItem> SelectionManager::collectItemsInArea(const sf::FloatRe
         case SelectionMode::ALL:
             // Mixed mode selects the user-enabled layers (the toolbar's combinable checkboxes).
             if (_layers.objects) {
-                appendObjectsInArea(items, area, elevation);
+                for (auto& object : getLayerObjectsInArea(area, elevation)) {
+                    items.emplace_back(SelectionType::OBJECT, object);
+                }
             }
             if (_layers.floorTiles) {
                 appendTilesInArea(items, area, false, elevation, false);
@@ -212,7 +215,7 @@ SelectionResult SelectionManager::addToSelection(sf::Vector2f worldPos, Selectio
                 }
             }
             if (_layers.objects) {
-                auto objects = getObjectsAtPosition(worldPos, currentElevation);
+                auto objects = getLayerObjectsAtPosition(worldPos, currentElevation);
                 if (!objects.empty()) {
                     SelectedItem item{ SelectionType::OBJECT, objects[0] };
                     addItemToSelection(item);
@@ -320,7 +323,9 @@ std::vector<SelectedItem> SelectionManager::collectDeselectableAtPosition(sf::Ve
                 appendRoofCandidate(candidates, getRoofTileAtPosition(worldPos, elevation));
             }
             if (_layers.objects) {
-                appendObjectCandidates(candidates, worldPos, elevation);
+                for (auto& object : getLayerObjectsAtPosition(worldPos, elevation)) {
+                    candidates.emplace_back(SelectionType::OBJECT, object);
+                }
             }
             if (_layers.floorTiles) {
                 appendTileCandidate(candidates, getFloorTileAtPosition(worldPos, elevation), SelectionType::FLOOR_TILE);
@@ -523,8 +528,12 @@ void SelectionManager::selectAll(SelectionMode mode, int currentElevation) {
                 }
             }
 
+            // Like an area drag, it takes only objects that are shown and of a kind the filter lets through.
             if (_layers.objects) {
                 for (auto& object : _provider.getObjects()) {
+                    if (!_provider.isObjectSelectable(object) || !isInActiveLayers(object)) {
+                        continue;
+                    }
                     SelectedItem item{ SelectionType::OBJECT, object };
                     addItemToSelection(item);
                 }
@@ -546,6 +555,26 @@ bool SelectionManager::isSpriteClicked(sf::Vector2f worldPos, const sf::Sprite& 
 
 std::vector<std::shared_ptr<Object>> SelectionManager::getObjectsAtPosition(sf::Vector2f worldPos, [[maybe_unused]] int elevation) const {
     return _provider.getObjectsAtPosition(worldPos);
+}
+
+bool SelectionManager::isInActiveLayers(const std::shared_ptr<Object>& object) const {
+    if (!_layers.objects || !object) {
+        return false;
+    }
+    // Without map data there is no kind to filter on.
+    return !object->hasMapObject() || _layers.selects(objectKindOf(object->getMapObject()));
+}
+
+std::vector<std::shared_ptr<Object>> SelectionManager::getLayerObjectsAtPosition(sf::Vector2f worldPos, int elevation) const {
+    auto objects = getObjectsAtPosition(worldPos, elevation);
+    std::erase_if(objects, [this](const std::shared_ptr<Object>& object) { return !isInActiveLayers(object); });
+    return objects;
+}
+
+std::vector<std::shared_ptr<Object>> SelectionManager::getLayerObjectsInArea(const sf::FloatRect& area, int elevation) const {
+    auto objects = getObjectsInArea(area, elevation);
+    std::erase_if(objects, [this](const std::shared_ptr<Object>& object) { return !isInActiveLayers(object); });
+    return objects;
 }
 
 std::optional<int> SelectionManager::getRoofTileAtPosition(sf::Vector2f worldPos, [[maybe_unused]] int elevation) const {
@@ -740,8 +769,7 @@ SelectionResult SelectionManager::selectSingleAtPosition(sf::Vector2f worldPos, 
 SelectionResult SelectionManager::cycleThroughItemsAtPosition(sf::Vector2f worldPos, int elevation) {
     // A disabled layer is treated as absent here, so the roof -> object -> floor cycle skips it
     // and only walks the user-enabled layers.
-    auto objectsAtPos = _layers.objects ? getObjectsAtPosition(worldPos, elevation)
-                                        : std::vector<std::shared_ptr<Object>>{};
+    auto objectsAtPos = getLayerObjectsAtPosition(worldPos, elevation);
     // A roof you cannot see must never shadow a click beneath it. Gating only on the layer flag meant
     // hiding the roof still selected its tile; this mirrors the area-select path.
     auto roofTileIndex = (_layers.roofTiles && _provider.isRoofVisible())

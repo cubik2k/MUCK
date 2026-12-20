@@ -29,6 +29,7 @@
 #include "rendering/RenderingEngine.h"
 #include "ui/dragdrop/DragDropManager.h"
 #include "ui/tiles/TilePlacementManager.h"
+#include "editor/helper/FloorArea.h"
 #include "editor/helper/ObjectQueries.h"
 #include "ui/tools/AddBlockerTool.h"
 #include "ui/tools/BlackEdgeTool.h"
@@ -59,6 +60,8 @@
 #include <optional>
 #include <set>
 #include <unordered_map>
+#include <unordered_set>
+#include <utility>
 
 #include "util/Constants.h"
 #include "resource/ResourceInitializer.h"
@@ -1066,16 +1069,209 @@ std::vector<std::shared_ptr<Object>> EditorWidget::getObjectsAtPosition(sf::Vect
     return _controller.picker().objectsAtPosition(worldPos);
 }
 
-bool EditorWidget::isDoubleClick(sf::Vector2f worldPos) {
+std::vector<std::shared_ptr<Object>> EditorWidget::pickableObjectsAt(sf::Vector2f worldPos) {
+    auto objects = getObjectsAtPosition(worldPos);
+    if (_currentSelectionMode == SelectionMode::ALL && _session.selectionManager()) {
+        std::erase_if(objects, [this](const std::shared_ptr<Object>& object) {
+            return !_session.selectionManager()->isInActiveLayers(object);
+        });
+    }
+    return objects;
+}
+
+bool EditorWidget::isWallPiece(const std::shared_ptr<Object>& object) const {
+    return object && object->hasMapObject() && object->getMapObject().isWallObject()
+        && wall_run::wallRoleOf(object->getMapObject(), _resources) != wall_run::Role::BLOCKER;
+}
+
+bool EditorWidget::isRoofPickedAt(sf::Vector2f worldPos) {
+    return _session.selectionManager()->activeLayers().roofTiles && isRoofVisible() && getTileAtPosition(worldPos, true).has_value();
+}
+
+bool EditorWidget::trySelectWallAt(sf::Vector2f worldPos, wall_run::Extent extent, SelectionModifier modifier) {
+    if (_currentSelectionMode != SelectionMode::ALL || !_session.selectionManager()) {
+        return false;
+    }
+    if (isRoofPickedAt(worldPos)) {
+        return false;
+    }
+    const auto objects = pickableObjectsAt(worldPos);
+    if (objects.empty() || !isWallPiece(objects.front())) {
+        return false;
+    }
+    selectWall(objects.front(), extent, modifier);
+    return true;
+}
+
+void EditorWidget::selectWall(const std::shared_ptr<Object>& seed, wall_run::Extent extent, SelectionModifier modifier) {
+    auto* selectionManager = _session.selectionManager();
+    if (!selectionManager) {
+        return;
+    }
+
+    // Only what a click could select: shown, and let through by the selection filter. With the filter
+    // on walls alone, the doors in the wall stay out.
+    const auto canTake = [this, selectionManager](const std::shared_ptr<Object>& object) {
+        return object && object->hasMapObject() && object->getMapObject().position >= 0 && isObjectSelectable(object)
+            && (_currentSelectionMode != SelectionMode::ALL || selectionManager->isInActiveLayers(object));
+    };
+
+    std::vector<std::shared_ptr<Object>> objects;
+    std::vector<wall_run::Piece> pieces;
+    std::optional<std::size_t> seedIndex;
+    for (const auto& object : _session.objects()) {
+        if (!canTake(object)) {
+            continue;
+        }
+        const MapObject& mapObject = object->getMapObject();
+        std::optional<wall_run::Role> role;
+        if (mapObject.isWallObject()) {
+            role = wall_run::wallRoleOf(mapObject, _resources);
+        } else if (WallBlockers::isBlockingHexPid(mapObject.pro_pid)) {
+            role = wall_run::Role::BLOCKER;
+        } else if (object_query::isDoor(mapObject, _resources)) {
+            role = wall_run::Role::DOOR;
+        }
+        if (!role) {
+            continue;
+        }
+        if (object == seed) {
+            seedIndex = pieces.size();
+        }
+        objects.push_back(object);
+        pieces.push_back({ static_cast<int>(mapObject.position), *role });
+    }
+    if (!seedIndex) {
+        return;
+    }
+
+    std::vector<selection::SelectedItem> found;
+    for (const std::size_t index : wall_run::collect(pieces, *seedIndex, extent)) {
+        found.push_back({ selection::SelectionType::OBJECT, objects[index] });
+    }
+
+    const auto count = found.size();
+    applyToSelection(std::move(found), modifier);
+    Q_EMIT statusMessageRequested(QString(modifier == SelectionModifier::TOGGLE ? "Wall: %1 piece(s) taken out" : "Wall: %1 piece(s) selected")
+            .arg(count));
+}
+
+std::optional<int> EditorWidget::pickableFloorTileAt(sf::Vector2f worldPos) {
+    auto* selectionManager = _session.selectionManager();
+    if (_currentSelectionMode != SelectionMode::ALL || !selectionManager || !_session.map()) {
+        return std::nullopt;
+    }
+    if (!selectionManager->activeLayers().floorTiles || isRoofPickedAt(worldPos) || !pickableObjectsAt(worldPos).empty()) {
+        return std::nullopt;
+    }
+    return getTileAtPosition(worldPos, false);
+}
+
+bool EditorWidget::trySelectFloorAt(sf::Vector2f worldPos, FloorExtent extent, SelectionModifier modifier) {
+    const auto start = pickableFloorTileAt(worldPos);
+    return start && (selectFloor(*start, extent, modifier) || selectFloor(*start, FloorExtent::SAME_TILES, modifier));
+}
+
+std::vector<int> EditorWidget::floorTilesLike(int start) const {
+    const auto* tileNames = _resources.repository().find<Lst>(std::string(ResourcePaths::Lst::TILES));
+    const auto& elevations = _session.map()->getMapFile().tiles;
+    const auto tiles = elevations.find(_session.currentElevation());
+    if (!tileNames || tiles == elevations.end()) {
+        return {};
+    }
+    return floor_area::connected(start, [&names = tileNames->list(), &tiles = tiles->second](int index) {
+        const std::size_t id = tiles.at(index).getFloor();
+        return id == Map::EMPTY_TILE || id >= names.size() ? std::string() : floor_area::tileSetOf(names[id]);
+    });
+}
+
+bool EditorWidget::selectFloor(int start, FloorExtent extent, SelectionModifier modifier) {
+    if (!_session.map() || !_session.selectionManager()) {
+        return false;
+    }
+
+    std::vector<int> area;
+    QString what;
+    if (extent == FloorExtent::SAME_TILES) {
+        area = floorTilesLike(start);
+        what = "Floor of the same tiles";
+    } else {
+        // Every wall counts, whether or not it is shown or the selection filter lets it through.
+        std::vector<floor_area::WallHex> walls;
+        for (const auto& object : _session.objects()) {
+            if (!object || !object->hasMapObject()) {
+                continue;
+            }
+            const MapObject& piece = object->getMapObject();
+            auto kind = floor_area::WallKind::BLOCKER;
+            if (piece.isWallObject()) {
+                const auto role = wall_run::wallRoleOf(piece, _resources);
+                if (role == wall_run::Role::FENCE && !wall_run::isSheetMetal(piece, _resources)) {
+                    kind = floor_area::WallKind::FENCE;
+                } else if (role != wall_run::Role::BLOCKER) {
+                    kind = floor_area::WallKind::WALL;
+                }
+            } else if (!WallBlockers::isBlockingHexPid(piece.pro_pid)) {
+                continue;
+            }
+            walls.push_back({ static_cast<int>(piece.position), kind });
+        }
+        const bool wholeBuilding = extent == FloorExtent::BUILDING;
+        area = wholeBuilding ? floor_area::building(start, walls) : floor_area::room(start, walls);
+        what = wholeBuilding ? "Building floor" : "Room floor";
+    }
+    if (area.empty()) {
+        return false;
+    }
+
+    std::vector<selection::SelectedItem> found;
+    found.reserve(area.size());
+    for (const int index : area) {
+        found.push_back({ selection::SelectionType::FLOOR_TILE, index });
+    }
+    applyToSelection(std::move(found), modifier);
+    Q_EMIT statusMessageRequested(QString(modifier == SelectionModifier::TOGGLE ? "%1: %2 tile(s) taken out" : "%1: %2 tile(s) selected")
+            .arg(what)
+            .arg(area.size()));
+    return true;
+}
+
+void EditorWidget::applyToSelection(std::vector<selection::SelectedItem> items, SelectionModifier modifier) {
+    auto* selectionManager = _session.selectionManager();
+    if (modifier != SelectionModifier::NONE) {
+        // Looked up by tile or object rather than compared pairwise: a floor can have thousands of tiles.
+        std::set<std::pair<selection::SelectionType, int>> tiles;
+        std::unordered_set<const Object*> objects;
+        for (const auto& item : items) {
+            if (item.isObject()) {
+                objects.insert(item.getObject().get());
+            } else {
+                tiles.emplace(item.type, item.getTileIndex());
+            }
+        }
+        auto kept = selectionManager->getCurrentSelection().items;
+        std::erase_if(kept, [&](const selection::SelectedItem& item) {
+            return item.isObject() ? objects.contains(item.getObject().get()) : tiles.contains({ item.type, item.getTileIndex() });
+        });
+        if (modifier != SelectionModifier::TOGGLE) {
+            kept.insert(kept.end(), items.begin(), items.end());
+        }
+        items = std::move(kept);
+    }
+    selectionManager->setSelectedItems(std::move(items));
+}
+
+int EditorWidget::countClick(sf::Vector2f worldPos) {
     float timeSinceLastClick = _lastClickTime.getElapsedTime().asSeconds();
     float distance = std::sqrt(std::pow(worldPos.x - _lastClickPosition.x, 2) + std::pow(worldPos.y - _lastClickPosition.y, 2));
 
-    bool isDouble = (timeSinceLastClick < DOUBLE_CLICK_TIME) && (distance < DOUBLE_CLICK_DISTANCE);
+    const bool followsLast = (timeSinceLastClick < DOUBLE_CLICK_TIME) && (distance < DOUBLE_CLICK_DISTANCE);
+    _clickCount = followsLast ? _clickCount + 1 : 1;
 
     _lastClickTime.restart();
     _lastClickPosition = worldPos;
 
-    return isDouble;
+    return _clickCount;
 }
 
 // SFML event handling interface (called by SFMLWidget)
@@ -1566,7 +1762,17 @@ void EditorWidget::bindSelectionCallbacks(InputHandler::Callbacks& callbacks) {
                 selectionModifier = SelectionModifier::NONE;
                 break;
         }
-        selectAtPosition(worldPos, selectionModifier);
+        // A double-click takes a part, a third click the whole: of a wall or fence the straight stretch,
+        // then all that is joined to it; of a floor the room's, then the building's.
+        const int clicks = countClick(worldPos);
+        const bool whole = clicks > 2;
+        if (clicks < 2
+            || (!trySelectWallAt(worldPos, whole ? wall_run::Extent::CONNECTED : wall_run::Extent::STRAIGHT, selectionModifier)
+                && !trySelectFloorAt(worldPos, whole ? FloorExtent::BUILDING : FloorExtent::ROOM, selectionModifier))) {
+            selectAtPosition(worldPos, selectionModifier);
+        }
+        _lastClickTime.restart(); // the time selecting took is not the user's
+
     };
 
     // Alt+drag and Shift+drag both add the box to the selection.
@@ -2048,8 +2254,8 @@ void EditorWidget::setActiveSelectionLayers(SelectionLayers layers) {
         return; // created lazily with the map; a menu sync can run first (first New Map)
     }
     _session.selectionManager()->setActiveLayers(layers);
-    spdlog::debug("Selection layers set to: floor={} roof={} objects={}",
-        layers.floorTiles, layers.roofTiles, layers.objects);
+    spdlog::debug("Selection layers set to: floor={} roof={} objects={} kinds={:#x}",
+        layers.floorTiles, layers.roofTiles, layers.objects, layers.objectKinds);
 }
 
 SelectionLayers EditorWidget::getActiveSelectionLayers() const {
@@ -2587,7 +2793,8 @@ void EditorWidget::showObjectContextMenu(sf::Vector2f worldPos, sf::Vector2i scr
 
     // Like most editors: right-clicking an object outside the selection selects just that object;
     // right-clicking one inside it keeps the whole selection, so a group can be reordered at once.
-    const auto underCursor = getObjectsAtPosition(worldPos);
+    // Like a click, it passes over what the selection filter leaves out.
+    const auto underCursor = pickableObjectsAt(worldPos);
     const auto& selection = selectionManager->getCurrentSelection();
     const auto isSelected = [&selection](const std::shared_ptr<Object>& object) {
         return std::ranges::any_of(selection.items, [&object](const selection::SelectedItem& item) {
@@ -2607,7 +2814,8 @@ void EditorWidget::showObjectContextMenu(sf::Vector2f worldPos, sf::Vector2i scr
     const bool canReorder = !current.getObjects().empty();
     const MapClipboard* clipboard = mapClipboard();
     const bool canPaste = clipboard && !clipboard->isEmpty();
-    if (!canCopy && !canPaste) {
+    const auto floorTile = pickableFloorTileAt(worldPos);
+    if (!canCopy && !canPaste && !floorTile) {
         return; // nothing under the cursor, nothing selected, nothing to paste: no menu
     }
 
@@ -2619,6 +2827,29 @@ void EditorWidget::showObjectContextMenu(sf::Vector2f worldPos, sf::Vector2i scr
     }
     if (canPaste) {
         connect(menu.addAction("&Paste\tCtrl+V"), &QAction::triggered, this, &EditorWidget::beginPaste);
+    }
+    if (!underCursor.empty() && isWallPiece(underCursor.front())) {
+        menu.addSeparator();
+        const auto addWallAction = [this, &menu, seed = underCursor.front()](const QString& text, wall_run::Extent extent) {
+            connect(menu.addAction(text), &QAction::triggered, this,
+                [this, seed, extent]() { selectWall(seed, extent, SelectionModifier::NONE); });
+        };
+        addWallAction("Select Wall to Co&rners\tDouble-click", wall_run::Extent::STRAIGHT);
+        addWallAction("Select Connected &Walls\tTriple-click", wall_run::Extent::CONNECTED);
+    }
+    if (floorTile) {
+        menu.addSeparator();
+        const auto addFloorAction = [this, &menu, start = *floorTile](const QString& text, FloorExtent extent, const QString& otherwise) {
+            connect(menu.addAction(text), &QAction::triggered, this, [this, start, extent, otherwise]() {
+                if (!selectFloor(start, extent, SelectionModifier::NONE)) {
+                    Q_EMIT statusMessageRequested(otherwise);
+                }
+            });
+        };
+        const QString open = "Walls don't close this place";
+        addFloorAction("Select &Room Floor\tDouble-click", FloorExtent::ROOM, open);
+        addFloorAction("Select &Building Floor\tTriple-click", FloorExtent::BUILDING, open);
+        addFloorAction("Select Floor of the Same &Tiles", FloorExtent::SAME_TILES, "There is no floor here");
     }
     if (canReorder) {
         menu.addSeparator();
@@ -3414,18 +3645,22 @@ void EditorWidget::updateDragSelectionPreview(sf::Vector2f startWorldPos, sf::Ve
             break;
 
         case SelectionMode::OBJECTS:
-            previewAreaObjects(selectionArea);
+            previewAreaObjects(_session.selectionManager()->getObjectsInArea(selectionArea, _session.currentElevation()));
             break;
 
-        case SelectionMode::ALL:
-            previewAreaTiles(selectionArea, false, false);
-            // Match collectItemsInArea: in ALL mode a hidden roof is not selectable, so do
-            // not preview-tint roof tiles the commit would skip.
-            if (isRoofVisible()) {
+        case SelectionMode::ALL: {
+            // Match collectItemsInArea: only the active layers, and in ALL mode a hidden roof is not
+            // selectable, so do not preview-tint anything the commit would skip.
+            const SelectionLayers layers = _session.selectionManager()->activeLayers();
+            if (layers.floorTiles) {
+                previewAreaTiles(selectionArea, false, false);
+            }
+            if (layers.roofTiles && isRoofVisible()) {
                 previewAreaTiles(selectionArea, true, false);
             }
-            previewAreaObjects(selectionArea);
+            previewAreaObjects(_session.selectionManager()->getLayerObjectsInArea(selectionArea, _session.currentElevation()));
             break;
+        }
 
         default:
             break;
@@ -3444,8 +3679,7 @@ void EditorWidget::previewAreaTiles(const sf::FloatRect& area, bool roof, bool i
     _previewTiles.insert(_previewTiles.end(), tiles.begin(), tiles.end());
 }
 
-void EditorWidget::previewAreaObjects(const sf::FloatRect& area) {
-    auto objects = _session.selectionManager()->getObjectsInArea(area, _session.currentElevation());
+void EditorWidget::previewAreaObjects(std::vector<std::shared_ptr<Object>> objects) {
     std::ranges::for_each(objects, [](auto& object) {
         if (object) {
             applyPreviewHighlight(object->getSprite());

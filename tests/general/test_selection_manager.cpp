@@ -4,6 +4,10 @@
 #include "selection/SelectionState.h"
 #include "selection/SelectionDataProvider.h"
 #include "selection/SelectionManager.h"
+#include "selection/ObjectKind.h"
+#include "format/frm/Direction.h"
+#include "format/frm/Frame.h"
+#include "format/frm/Frm.h"
 #include "util/Types.h"
 #include "util/TileUtils.h"
 #include "util/Constants.h"
@@ -82,8 +86,9 @@ public:
         return getTileAtPosition(worldPos, true);
     }
 
+    std::vector<std::shared_ptr<Object>> objectsUnderCursor; // what a click anywhere hits, topmost first
     std::vector<std::shared_ptr<Object>> getObjectsAtPosition(sf::Vector2f /*worldPos*/) override {
-        return {}; // Return empty for simplification
+        return objectsUnderCursor;
     }
 
     // --- Test setup helpers ---
@@ -819,5 +824,138 @@ TEST_CASE("SelectionManager::pickAt honours roof-visible priority and never muta
         mgr.pickAt(pos, 0); // floor path
         REQUIRE_FALSE(mgr.hasSelection());
         REQUIRE(mgr.getCurrentSelection().count() == 0);
+    }
+}
+
+//==============================================================================
+// The object-kind filter: in ALL mode the objects layer can be narrowed to some
+// kinds (only critters, only walls, ...), whichever way the selection is made.
+//==============================================================================
+
+TEST_CASE("objectKindOf tells the kinds apart by PID", "[selection_kinds]") {
+    const auto kindOf = [](uint32_t pid) {
+        MapObject object;
+        object.pro_pid = pid;
+        return objectKindOf(object);
+    };
+
+    CHECK(kindOf(0x00000029) == ObjectKind::ITEM);
+    CHECK(kindOf(0x01000040) == ObjectKind::CRITTER);
+    CHECK(kindOf(0x02000001) == ObjectKind::SCENERY);
+    CHECK(kindOf(0x03000005) == ObjectKind::WALL);
+    CHECK(kindOf(0x05000001) == ObjectKind::OTHER);
+
+    // Exit grids are MISC protos 16..23, and nothing on either side of them.
+    CHECK(kindOf(0x0500000F) == ObjectKind::OTHER);
+    CHECK(kindOf(0x05000010) == ObjectKind::EXIT_GRID);
+    CHECK(kindOf(0x05000017) == ObjectKind::EXIT_GRID);
+    CHECK(kindOf(0x05000018) == ObjectKind::OTHER);
+
+    // Blockers share their proto types with misc and scenery pieces.
+    CHECK(kindOf(WallBlockers::SCROLL_BLOCKER_PID) == ObjectKind::BLOCKER);
+    CHECK(kindOf(WallBlockers::SECRET_BLOCKING_HEX_PID) == ObjectKind::BLOCKER);
+    CHECK(kindOf(WallBlockers::BLOCKING_HEX_NO_LIGHT_PID) == ObjectKind::BLOCKER);
+    CHECK(kindOf(WallBlockers::BLOCK_HEX_AUTO_INVISO_PID) == ObjectKind::BLOCKER);
+}
+
+TEST_CASE("the object-kind filter gates every ALL-mode selection path", "[selection_kinds]") {
+    GECK_SKIP_IF_HEADLESS_CI();
+
+    Frm frm{ "test.frm" };
+    Direction direction;
+    direction.setFrames({ Frame{ 20, 10 } });
+    frm.setDirections({ direction });
+
+    MockEditorWidget mockWidget;
+    mockWidget.seedElevation(0);
+    const auto addObject = [&](uint32_t pid) {
+        auto mapObject = std::make_shared<MapObject>();
+        mapObject->pro_pid = pid;
+        auto object = std::make_shared<Object>(&frm);
+        object->setMapObject(mapObject);
+        object->setHexPosition(mockWidget.hexGrid.getHexByPosition(19280)->get());
+        mockWidget.objects.push_back(object);
+        return object;
+    };
+    const auto item = addObject(0x00000029);
+    const auto critter = addObject(0x01000040);
+    const auto scenery = addObject(0x02000001);
+    const auto wall = addObject(0x03000005);
+    const auto exitGrid = addObject(0x05000010);
+    const auto blocker = addObject(WallBlockers::SCROLL_BLOCKER_PID);
+    mockWidget.objectsUnderCursor = mockWidget.objects; // the item is topmost
+
+    geck::selection::SelectionManager mgr(mockWidget);
+    const sf::Vector2f pos{ 64.0f, 48.0f };
+    const sf::FloatRect everywhere({ -100000.0f, -100000.0f }, { 200000.0f, 200000.0f });
+    using Objects = std::vector<std::shared_ptr<Object>>;
+    const auto selected = [&mgr]() { return mgr.getCurrentSelection().getObjects(); };
+    const auto only = [](ObjectKinds kinds) {
+        return SelectionLayers{ .floorTiles = false, .roofTiles = false, .objects = true, .objectKinds = kinds };
+    };
+
+    SECTION("each kind on its own, by area, click and select-all") {
+        const std::vector<std::pair<ObjectKind, std::shared_ptr<Object>>> expected = {
+            { ObjectKind::ITEM, item },
+            { ObjectKind::CRITTER, critter },
+            { ObjectKind::SCENERY, scenery },
+            { ObjectKind::WALL, wall },
+            { ObjectKind::EXIT_GRID, exitGrid },
+            { ObjectKind::BLOCKER, blocker },
+        };
+        for (const auto& [kind, object] : expected) {
+            CAPTURE(objectKindToString(kind));
+            mgr.setActiveLayers(only(objectKindBit(kind)));
+
+            mgr.selectArea(everywhere, SelectionMode::ALL, 0);
+            CHECK(selected() == Objects{ object });
+
+            mgr.clearSelection();
+            mgr.selectAtPosition(pos, SelectionMode::ALL, 0);
+            CHECK(selected() == Objects{ object });
+
+            mgr.clearSelection();
+            mgr.addToSelection(pos, SelectionMode::ALL, 0);
+            CHECK(selected() == Objects{ object });
+
+            mgr.selectAll(SelectionMode::ALL, 0);
+            CHECK(selected() == Objects{ object });
+            CHECK(mgr.getCurrentSelection().getFloorTileIndices().empty());
+        }
+    }
+
+    SECTION("kinds combine") {
+        mgr.setActiveLayers(only(objectKindBit(ObjectKind::CRITTER) | objectKindBit(ObjectKind::WALL)));
+        mgr.selectArea(everywhere, SelectionMode::ALL, 0);
+        CHECK(selected() == Objects{ critter, wall });
+    }
+
+    SECTION("by default every kind is selected") {
+        mgr.setActiveLayers(only(ALL_OBJECT_KINDS));
+        mgr.selectArea(everywhere, SelectionMode::ALL, 0);
+        CHECK(selected() == mockWidget.objects);
+    }
+
+    SECTION("Ctrl+drag and Ctrl+click leave the other kinds selected") {
+        mgr.setActiveLayers(only(ALL_OBJECT_KINDS));
+        mgr.selectArea(everywhere, SelectionMode::ALL, 0);
+        mgr.setActiveLayers(only(objectKindBit(ObjectKind::CRITTER)));
+        CHECK(selected().size() == 6); // changing the filter keeps the selection
+
+        mgr.deselectArea(everywhere, SelectionMode::ALL, 0);
+        CHECK(selected() == Objects{ item, scenery, wall, exitGrid, blocker });
+
+        mgr.setActiveLayers(only(objectKindBit(ObjectKind::WALL)));
+        mgr.deselectAtPosition(pos, SelectionMode::ALL, 0);
+        CHECK(selected() == Objects{ item, scenery, exitGrid, blocker });
+    }
+
+    SECTION("a hidden object is not selected, whatever the filter") {
+        mockWidget.objectsSelectable = false;
+        mgr.setActiveLayers(only(objectKindBit(ObjectKind::EXIT_GRID)));
+        mgr.selectArea(everywhere, SelectionMode::ALL, 0);
+        CHECK(selected().empty());
+        mgr.selectAll(SelectionMode::ALL, 0);
+        CHECK(selected().empty());
     }
 }

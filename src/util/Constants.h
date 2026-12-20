@@ -118,6 +118,15 @@ namespace WallBlockers {
     // FIDs as blocking — a MISC object could never have blocked movement even if 620 were real.
     constexpr uint32_t SECRET_BLOCKING_HEX_PID = 0x02000000 | 67; ///< Proto 67 (scenery) - Secret Blocking Hex
 
+    // Its two siblings in Fallout 2's pro_scen.msg, invisible single-hex blockers as well.
+    constexpr uint32_t BLOCKING_HEX_NO_LIGHT_PID = 0x02000000 | 128; ///< Proto 128 (scenery) - Blocking Hex (NoLight)
+    constexpr uint32_t BLOCK_HEX_AUTO_INVISO_PID = 0x02000000 | 344; ///< Proto 344 (scenery) - Block Hex Auto Inviso
+
+    /// True for the invisible scenery pieces that only block a hex.
+    constexpr bool isBlockingHexPid(uint32_t pid) {
+        return pid == SECRET_BLOCKING_HEX_PID || pid == BLOCKING_HEX_NO_LIGHT_PID || pid == BLOCK_HEX_AUTO_INVISO_PID;
+    }
+
     // Scroll blockers. The engine identifies them by this exact proto and never looks at the art:
     // _obj_scroll_blocking_at() tests `obj->pid == 0x500000C` (fallout2-ce object.cc), which
     // tileSetCenter() consults to refuse a scroll. Proto 12 is "Scroll Blocker"; proto 24, which

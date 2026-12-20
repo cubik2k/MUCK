@@ -21,6 +21,9 @@ namespace object_query {
     /// True when the object's PRO carries the ShootThrough flag.
     bool isShootThroughWallBlocker(const MapObject& object, resource::GameResources& resources);
 
+    /// True when the object is scenery whose PRO makes it a door.
+    bool isDoor(const MapObject& object, resource::GameResources& resources);
+
 } // namespace object_query
 
 } // namespace geck

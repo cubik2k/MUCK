@@ -93,6 +93,7 @@
 #include <QAction>
 #include <QActionGroup>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QToolButton>
 #include <QIcon>
 #include <QSignalBlocker>
@@ -136,6 +137,26 @@ namespace {
         } };
         return ops;
     }
+
+    // The selection dropdown: a click on a layer checkbox toggles it and leaves the menu open, so
+    // several can be set in one go. Everything else closes it, as in any menu.
+    class LayerMenu : public QMenu {
+    public:
+        static constexpr const char* KEEP_OPEN_PROPERTY = "geckKeepMenuOpen";
+
+        using QMenu::QMenu;
+
+    protected:
+        void mouseReleaseEvent(QMouseEvent* event) override {
+            QAction* action = actionAt(event->position().toPoint());
+            if (action && action->isEnabled() && action->property(KEEP_OPEN_PROPERTY).toBool()) {
+                action->trigger();
+                event->accept();
+                return;
+            }
+            QMenu::mouseReleaseEvent(event);
+        }
+    };
 } // namespace
 
 MainWindow::MainWindow(std::shared_ptr<resource::GameResources> resources, std::shared_ptr<Settings> settings, QWidget* parent)
@@ -847,7 +868,13 @@ void MainWindow::applySelectionLayersFromMenu() {
     SelectionLayers layers;
     layers.floorTiles = _floorLayerAction->isChecked();
     layers.roofTiles = _roofLayerAction->isChecked();
-    layers.objects = _objectsLayerAction->isChecked();
+    layers.objectKinds = 0;
+    for (std::size_t i = 0; i < _objectKindActions.size(); ++i) {
+        if (_objectKindActions[i]->isChecked()) {
+            layers.objectKinds |= objectKindBit(static_cast<ObjectKind>(i));
+        }
+    }
+    layers.objects = layers.objectKinds != 0;
 
     // A layer combination is exclusive with the special tools below the separator.
     for (QAction* menuAction : _selectionModeMenu->actions()) {
@@ -865,10 +892,39 @@ void MainWindow::applySelectionLayersFromMenu() {
     if (layers.roofTiles) {
         parts << "Roof";
     }
-    if (layers.objects) {
+    if (layers.objectKinds == ALL_OBJECT_KINDS) {
         parts << "Objects";
+    } else {
+        for (std::size_t i = 0; i < _objectKindActions.size(); ++i) {
+            if (_objectKindActions[i]->isChecked()) {
+                parts << objectKindToString(static_cast<ObjectKind>(i));
+            }
+        }
     }
-    _selectionModeAction->setText(layers.all() ? "All" : (parts.isEmpty() ? "None" : parts.join(" + ")));
+    // Long combinations would push the rest of the toolbar aside, so they show as a count.
+    constexpr qsizetype MAX_NAMED_PARTS = 2;
+    QString text = parts.join(" + ");
+    if (layers.all()) {
+        text = "All";
+    } else if (parts.isEmpty()) {
+        text = "None";
+    } else if (parts.size() > MAX_NAMED_PARTS) {
+        text = QString("%1 types").arg(parts.size());
+    }
+    _selectionModeAction->setText(text);
+    _selectionModeAction->setStatusTip("Selecting: " + (parts.isEmpty() ? QString("nothing") : parts.join(", ")));
+}
+
+void MainWindow::checkSelectionLayers(const SelectionLayers& layers) {
+    const auto check = [](QAction* action, bool checked) {
+        const QSignalBlocker block(action); // the caller applies once, not per checkbox
+        action->setChecked(checked);
+    };
+    check(_floorLayerAction, layers.floorTiles);
+    check(_roofLayerAction, layers.roofTiles);
+    for (std::size_t i = 0; i < _objectKindActions.size(); ++i) {
+        check(_objectKindActions[i], layers.selects(static_cast<ObjectKind>(i)));
+    }
 }
 
 void MainWindow::setupToolBar() {
@@ -914,24 +970,68 @@ void MainWindow::setupToolBar() {
 
     _mainToolBar->addSeparator();
 
-    // Selection mode action with dropdown menu. The three layers (floor / roof / objects) are
+    // Selection mode action with dropdown menu. The layers (floor, roof and each kind of object) are
     // combinable checkboxes; the tools below them are exclusive single modes.
     _selectionModeAction = _mainToolBar->addAction(createIcon(":/icons/actions/select.svg"), "All");
-    _selectionModeAction->setToolTip("Choose which layers to select (combine floor / roof / objects)");
+    _selectionModeAction->setToolTip("Choose what to select: floor, roof and each kind of object");
 
-    _selectionModeMenu = new QMenu(this);
+    _selectionModeMenu = new LayerMenu(this);
+
+    const auto applyLayers = [this](const SelectionLayers& layers) {
+        checkSelectionLayers(layers);
+        applySelectionLayersFromMenu();
+    };
+    constexpr SelectionLayers NO_LAYERS{ .floorTiles = false, .roofTiles = false, .objects = false, .objectKinds = 0 };
+
+    // Shows a toolbar button's dropdown directly below the button.
+    const auto showMenuBelow = [this](QAction* action, QMenu* menu) {
+        if (QWidget* button = _mainToolBar->widgetForAction(action)) {
+            menu->exec(button->mapToGlobal(QPoint(0, button->height())));
+        }
+    };
+
+    // Its neighbour narrows the selection to a single layer in one click, or takes everything again.
+    QAction* onlyAction = _mainToolBar->addAction(createIcon(":/icons/actions/target-arrow.svg"), "Only");
+    onlyAction->setToolTip("Select only one kind of thing");
+    QMenu* onlyMenu = new QMenu(this);
+    connect(onlyAction, &QAction::triggered, this,
+        [showMenuBelow, onlyAction, onlyMenu]() { showMenuBelow(onlyAction, onlyMenu); });
+
+    connect(onlyMenu->addAction("Everything"), &QAction::triggered, this,
+        [applyLayers]() { applyLayers(SelectionLayers{}); });
+    onlyMenu->addSeparator();
+    for (unsigned i = 0; i < static_cast<unsigned>(ObjectKind::NUM_KINDS); ++i) {
+        const auto kind = static_cast<ObjectKind>(i);
+        SelectionLayers layers = NO_LAYERS;
+        layers.objects = true;
+        layers.objectKinds = objectKindBit(kind);
+        connect(onlyMenu->addAction(objectKindToString(kind)), &QAction::triggered, this,
+            [applyLayers, layers]() { applyLayers(layers); });
+    }
+    onlyMenu->addSeparator();
+    SelectionLayers floorOnly = NO_LAYERS;
+    floorOnly.floorTiles = true;
+    connect(onlyMenu->addAction("Floor Tiles"), &QAction::triggered, this,
+        [applyLayers, floorOnly]() { applyLayers(floorOnly); });
+    SelectionLayers roofOnly = NO_LAYERS;
+    roofOnly.roofTiles = true;
+    connect(onlyMenu->addAction("Roof Tiles"), &QAction::triggered, this,
+        [applyLayers, roofOnly]() { applyLayers(roofOnly); });
 
     // Combinable layer checkboxes (non-exclusive). Default: all on, i.e. classic "All".
     auto addLayerAction = [this](const QString& label) {
         QAction* action = _selectionModeMenu->addAction(label);
         action->setCheckable(true);
         action->setChecked(true);
+        action->setProperty(LayerMenu::KEEP_OPEN_PROPERTY, true);
         connect(action, &QAction::toggled, this, [this](bool) { applySelectionLayersFromMenu(); });
         return action;
     };
     _floorLayerAction = addLayerAction("Floor Tiles");
     _roofLayerAction = addLayerAction("Roof Tiles");
-    _objectsLayerAction = addLayerAction("Objects");
+    for (std::size_t i = 0; i < _objectKindActions.size(); ++i) {
+        _objectKindActions[i] = addLayerAction(objectKindToString(static_cast<ObjectKind>(i)));
+    }
 
     _selectionModeMenu->addSeparator();
 
@@ -940,32 +1040,24 @@ void MainWindow::setupToolBar() {
         QAction* action = _selectionModeMenu->addAction(selectionModeToString(mode));
         action->setData(static_cast<int>(mode));
         action->setCheckable(true);
-        connect(action, &QAction::triggered, this, [this, mode]() {
+        connect(action, &QAction::triggered, this, [this, mode, NO_LAYERS]() {
             if (!_currentEditorWidget) {
                 return;
             }
             _currentEditorWidget->setSelectionMode(mode);
-            for (QAction* layer : { _floorLayerAction, _roofLayerAction, _objectsLayerAction }) {
-                const QSignalBlocker block(layer); // don't re-run applySelectionLayersFromMenu
-                layer->setChecked(false);
-            }
+            checkSelectionLayers(NO_LAYERS);
             for (QAction* menuAction : _selectionModeMenu->actions()) {
                 if (menuAction->data().isValid()) {
                     menuAction->setChecked(menuAction->data().toInt() == static_cast<int>(mode));
                 }
             }
             _selectionModeAction->setText(selectionModeToString(mode));
+            _selectionModeAction->setStatusTip(QString());
         });
     }
 
-    connect(_selectionModeAction, &QAction::triggered, this, [this]() {
-        QWidget* actionWidget = _mainToolBar->widgetForAction(_selectionModeAction);
-        if (actionWidget) {
-            // Position the dropdown directly below the toolbar button
-            QPoint menuPos = actionWidget->mapToGlobal(QPoint(0, actionWidget->height()));
-            _selectionModeMenu->exec(menuPos);
-        }
-    });
+    connect(_selectionModeAction, &QAction::triggered, this,
+        [this, showMenuBelow]() { showMenuBelow(_selectionModeAction, _selectionModeMenu); });
 
     _mainToolBar->addSeparator();
 
@@ -2756,10 +2848,7 @@ void MainWindow::syncMenuStateToEditorWidget() {
 
     // Reset selection to the default: all layers on (classic "All"), no special tool active.
     if (_currentEditorWidget && _floorLayerAction) {
-        for (QAction* layer : { _floorLayerAction, _roofLayerAction, _objectsLayerAction }) {
-            const QSignalBlocker block(layer); // apply once, below, rather than per toggle
-            layer->setChecked(true);
-        }
+        checkSelectionLayers(SelectionLayers{});
         applySelectionLayersFromMenu();
     }
 }

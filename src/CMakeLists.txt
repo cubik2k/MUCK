@@ -580,6 +580,7 @@ add_library(gecko_core STATIC
     viewport/EdgeScroll.h
     viewport/EdgeScroll.cpp
 
+    selection/ObjectKind.h
     selection/SelectionDataProvider.h
     selection/SelectionState.h
     selection/SelectionState.cpp
@@ -601,6 +602,10 @@ add_library(gecko_core STATIC
     editor/helper/ObjectQueries.cpp
     editor/helper/ObjectOrder.h
     editor/helper/ObjectOrder.cpp
+    editor/helper/FloorArea.h
+    editor/helper/FloorArea.cpp
+    editor/helper/WallRun.h
+    editor/helper/WallRun.cpp
     editor/helper/GameDrawOrder.h
     editor/helper/GameDrawOrder.cpp
     editor/helper/BlackEdge.h

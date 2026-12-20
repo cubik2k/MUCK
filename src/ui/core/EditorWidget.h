@@ -22,6 +22,7 @@
 #include "editor/helper/BlackEdge.h"
 #include "editor/helper/MapClipboard.h"
 #include "editor/helper/ObjectOrder.h"
+#include "editor/helper/WallRun.h"
 #include "util/Types.h"
 #include "format/map/Map.h"
 #include "format/pro/Pro.h"
@@ -569,7 +570,8 @@ private:
     void showLoadingErrorsSummary();
 
     // Object selection methods (moved to public)
-    bool isDoubleClick(sf::Vector2f worldPos);
+    // Which click in a row this is at the position: 1, 2 for a double-click, and so on.
+    int countClick(sf::Vector2f worldPos);
 
     // Selection modifiers for multi-selection
     enum class SelectionModifier {
@@ -582,13 +584,43 @@ private:
     bool selectAtPosition(sf::Vector2f worldPos);
     bool selectAtPosition(sf::Vector2f worldPos, SelectionModifier modifier);
 
+    // The objects a click at the position considers: shown, and let through by the selection filter.
+    std::vector<std::shared_ptr<Object>> pickableObjectsAt(sf::Vector2f worldPos);
+    // A visible piece of a wall or fence (not an invisible blocker).
+    bool isWallPiece(const std::shared_ptr<Object>& object) const;
+    // Selects the wall under the position; false when no wall is topmost there.
+    bool trySelectWallAt(sf::Vector2f worldPos, wall_run::Extent extent, SelectionModifier modifier);
+    // Selects the wall a piece belongs to (see editor/helper/WallRun.h).
+    void selectWall(const std::shared_ptr<Object>& seed, wall_run::Extent extent, SelectionModifier modifier);
+    // How much of the floor around a tile to select (see editor/helper/FloorArea.h).
+    enum class FloorExtent {
+        ROOM,
+        BUILDING,
+        SAME_TILES
+    };
+    // The floor tile a click at the position considers: not under a roof or an object it would select
+    // instead, nor where the selection filter leaves the floor out.
+    std::optional<int> pickableFloorTileAt(sf::Vector2f worldPos);
+    // Selects the floor under the position, by its tiles where no walls close it; false where a click
+    // would not select a floor tile.
+    bool trySelectFloorAt(sf::Vector2f worldPos, FloorExtent extent, SelectionModifier modifier);
+    // Selects the floor around a tile; false when there is none of that extent.
+    bool selectFloor(int start, FloorExtent extent, SelectionModifier modifier);
+    // The floor tiles of one set joined to a tile.
+    std::vector<int> floorTilesLike(int start) const;
+    // Whether a roof tile drawn at the position is what a click there selects.
+    bool isRoofPickedAt(sf::Vector2f worldPos);
+    // Makes the items the selection, or with a modifier does with them what it does for a click: Ctrl
+    // takes them out, Alt and Shift add them.
+    void applyToSelection(std::vector<selection::SelectedItem> items, SelectionModifier modifier);
+
     void clearDragPreview();
     // Ctrl+drag un-highlights the covered items (removal preview); Alt+drag tints them as an add;
     // a plain drag tints them as a replace.
     void updateDragSelectionPreview(sf::Vector2f startWorldPos, sf::Vector2f currentWorldPos, bool isDeselect, bool isAdditive);
     // Add-preview helpers: tint the covered tiles/objects and record them for clearDragPreview.
     void previewAreaTiles(const sf::FloatRect& area, bool roof, bool includeEmpty);
-    void previewAreaObjects(const sf::FloatRect& area);
+    void previewAreaObjects(std::vector<std::shared_ptr<Object>> objects);
     // Exit-grid "Draw edge" preview: the prospective on-line hexes through the committed vertices plus
     // the live cursor, tinted by the tool's destination kind.
     void updateMarkExitsLinePreview(const std::vector<sf::Vector2f>& vertices, sf::Vector2f cursor, bool flipSide);
@@ -663,6 +695,7 @@ private:
 
     // Double-click detection for object cycling
     sf::Clock _lastClickTime;
+    int _clickCount = 0;
     sf::Vector2f _lastClickPosition;
     static constexpr float DOUBLE_CLICK_TIME = 0.5f;      // 500ms
     static constexpr float DOUBLE_CLICK_DISTANCE = 10.0f; // pixels

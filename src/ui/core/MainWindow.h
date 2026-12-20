@@ -31,6 +31,7 @@ class QJsonObject;
 
 #include "EditorMode.h"
 #include "editor/helper/MapClipboard.h"
+#include "util/Types.h"
 
 QT_BEGIN_NAMESPACE
 class QVBoxLayout;
@@ -242,8 +243,10 @@ private:
     void setupMenuBar();
     void setupToolBar();
     // Apply the selection-mode dropdown's layer checkboxes to the editor (combinable floor / roof
-    // / objects), clearing any exclusive special mode and refreshing the toolbar button text.
+    // / kinds of object), clearing any exclusive special mode and refreshing the toolbar button text.
     void applySelectionLayersFromMenu();
+    // Set those checkboxes without applying them.
+    void checkSelectionLayers(const SelectionLayers& layers);
     void setupToolModeActions();
     // Activate the Exit-Grids tool in its currently-selected sub-mode (the checked dropdown item),
     // or return to Select when `checked` is false. Updates the toolbar button text.
@@ -462,10 +465,10 @@ private:
     // Toolbar actions
     QAction* _selectionModeAction;
     QMenu* _selectionModeMenu;
-    // Combinable layer checkboxes in the selection-mode dropdown (floor / roof / objects).
+    // Combinable layer checkboxes in the selection-mode dropdown (floor, roof, and one per ObjectKind).
     QAction* _floorLayerAction = nullptr;
     QAction* _roofLayerAction = nullptr;
-    QAction* _objectsLayerAction = nullptr;
+    std::array<QAction*, static_cast<std::size_t>(ObjectKind::NUM_KINDS)> _objectKindActions{};
 
     // Elevation menu actions
     QAction* _elevation1Action;

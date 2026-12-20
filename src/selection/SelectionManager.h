@@ -96,6 +96,10 @@ public:
     void setActiveLayers(SelectionLayers layers) { _layers = layers; }
     SelectionLayers activeLayers() const { return _layers; }
 
+    // Whether the active layers let an object of this kind be selected in ALL mode. Says nothing about
+    // whether the object is shown; that is SelectionDataProvider::isObjectSelectable.
+    bool isInActiveLayers(const std::shared_ptr<Object>& object) const;
+
     // Callback mechanism for UI updates
     void setSelectionCallback(SelectionCallback callback) { _selectionCallback = callback; }
 
@@ -118,6 +122,8 @@ public:
     std::vector<int> getTilesInArea(const sf::FloatRect& area, bool roof, int elevation) const;
     std::vector<int> getTilesInAreaIncludingEmpty(const sf::FloatRect& area, bool roof, int elevation) const;
     std::vector<std::shared_ptr<Object>> getObjectsInArea(const sf::FloatRect& area, int elevation) const;
+    // getObjectsInArea restricted to the active layers: what an ALL-mode drag takes.
+    std::vector<std::shared_ptr<Object>> getLayerObjectsInArea(const sf::FloatRect& area, int elevation) const;
     std::vector<int> getHexesInArea(const sf::FloatRect& area) const;
 
     // Move the selected tiles by a whole-tile delta as a set of tile edits. Empty if any tile would
@@ -145,6 +151,8 @@ private:
 
     // Tile selection helpers
     std::vector<std::shared_ptr<Object>> getObjectsAtPosition(sf::Vector2f worldPos, int elevation) const;
+    // getObjectsAtPosition restricted to the active layers: what an ALL-mode click considers.
+    std::vector<std::shared_ptr<Object>> getLayerObjectsAtPosition(sf::Vector2f worldPos, int elevation) const;
     std::optional<int> getRoofTileAtPosition(sf::Vector2f worldPos, int elevation) const;
     std::optional<int> getRoofTileAtPositionIncludingEmpty(sf::Vector2f worldPos, int elevation) const;
     std::optional<int> getFloorTileAtPosition(sf::Vector2f worldPos, int elevation) const;

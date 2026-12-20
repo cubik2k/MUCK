@@ -49,4 +49,12 @@ bool isShootThroughWallBlocker(const MapObject& object, resource::GameResources&
     return (pro->header.flags & static_cast<uint32_t>(Pro::ObjectFlags::OBJECT_SHOOT_THRU)) != 0;
 }
 
+bool isDoor(const MapObject& object, resource::GameResources& resources) {
+    if (object.objectType() != static_cast<uint32_t>(Pro::OBJECT_TYPE::SCENERY)) {
+        return false;
+    }
+    const Pro* pro = getProData(object, resources);
+    return pro && pro->objectSubtypeId() == static_cast<unsigned int>(Pro::SCENERY_TYPE::DOOR);
+}
+
 } // namespace geck::object_query
