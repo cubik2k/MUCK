@@ -42,7 +42,9 @@ File names are matched without case, as the game matches them on Windows. Before
 
 ### Getting it
 
-Download the zip from the [releases page](https://github.com/cubik2k/MUCK/releases/latest), unzip it into a new folder and run `MUCK.exe`. It needs 64-bit Windows 10 or 11 and your own copy of Fallout 2. The Tools menu also needs the map workflow and Python from the original M.U.C.K.; `README.txt` in the zip says how to set them.
+Download the zip from the [releases page](https://github.com/cubik2k/MUCK/releases/latest), unzip it into a new folder and run `MUCK.exe`. It needs 64-bit Windows 10 or 11 and your own copy of Fallout 2.
+
+> **The zip is the map editor alone.** Maps, the world map, the editors and dialogs work with it. The **Tools** menu, other games' pieces (Fallout 1, Nevada, Sonora and the rest) and the critter kit need the files of the [original M.U.C.K.](https://github.com/HogLord69/MUCK/releases/latest), which are not in this download: install the original with its `Install-MUCK.bat`, then in **File > Preferences > Mod Tools** set its `workflow` folder and its `python\python.exe`. `README.txt` in the zip says the same. An installer that brings them in by itself is planned: [docs/installer-plan.md](docs/installer-plan.md).
 
 To build it yourself, [build it as gecko is built](https://github.com/JanSimek/gecko#building-from-source). The downloads described below are the original M.U.C.K.
 

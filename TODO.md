@@ -67,3 +67,9 @@ corrected list and the prioritized adopt backlog.
       - Use the game's language folder instead of the hard-coded `text/english/`, falling back to
         `english` when a file is missing.
       - Check the other text sources too, e.g. the dialog preview converts text to Latin-1.
+
+### Self-contained download (planned, not started)
+
+- [ ] An installer that downloads the original's workflow, Python, critter kit and game packs from
+      HogLord69's releases, so that the Tools menu works without the original beside it. The plan:
+      [docs/installer-plan.md](docs/installer-plan.md).
