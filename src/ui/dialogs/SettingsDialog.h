@@ -7,6 +7,7 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QTabWidget>
 
 QT_BEGIN_NAMESPACE
@@ -92,6 +93,7 @@ private:
     QWidget* _editorTab;
     QVBoxLayout* _editorTabLayout;
     TextEditorWidget* _textEditorWidget;
+    QComboBox* _gameTextEncodingCombo = nullptr;
 
     // Selection colours tab
     QWidget* _colorsTab = nullptr;

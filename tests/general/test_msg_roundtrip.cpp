@@ -30,7 +30,7 @@ TEST_CASE("Msg round-trips LF byte-for-byte (no trailing newline)", "[msg_roundt
     CHECK(writer::serializeMsg(msg) == std::string{ kMsgLf });
 }
 
-TEST_CASE("Msg normalizes CRLF to LF preserving data", "[msg_roundtrip]") {
+TEST_CASE("Msg round-trips CRLF byte-for-byte, also inside a message over several lines", "[msg_roundtrip]") {
     std::string crlf;
     for (const char* p = kMsgLf; *p != '\0'; ++p) {
         if (*p == '\n') {
@@ -38,7 +38,14 @@ TEST_CASE("Msg normalizes CRLF to LF preserving data", "[msg_roundtrip]") {
         }
         crlf += *p;
     }
-    CHECK(writer::serializeMsg(parseMsg("test.msg", crlf)) == std::string{ kMsgLf });
+    CHECK(writer::serializeMsg(parseMsg("test.msg", crlf)) == crlf);
+
+    const std::string wrapped = "{161}{}{Talk to Mynoc, the guardian of the\r\n caravans.}\r\n{162}{}{Next.}\r\n";
+    Msg msg = parseMsg("wrapped.msg", wrapped);
+    CHECK(msg.getMessages().at(161).text == "Talk to Mynoc, the guardian of the caravans.");
+    CHECK(writer::serializeMsg(msg) == wrapped);
+    msg.setMessageText(162, "Then.");
+    CHECK(writer::serializeMsg(msg) == "{161}{}{Talk to Mynoc, the guardian of the\r\n caravans.}\r\n{162}{}{Then.}\r\n");
 }
 
 TEST_CASE("Msg::setMessageText updates (keeping audio + comment) or appends", "[msg_roundtrip]") {

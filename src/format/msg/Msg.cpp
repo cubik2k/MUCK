@@ -1,5 +1,6 @@
 #include "Msg.h"
 
+#include <stdexcept>
 #include <utility>
 
 namespace geck {
@@ -10,10 +11,13 @@ namespace {
     }
 } // namespace
 
-Msg::Msg(std::filesystem::path path, std::vector<MsgLine> lines, bool finalNewline)
+Msg::Msg(std::filesystem::path path, std::vector<MsgLine> lines, bool finalNewline, text::Encoding encoding, bool utf8Bom, bool crlf)
     : IFile(std::move(path))
     , _lines(std::move(lines))
-    , _finalNewline(finalNewline) {
+    , _finalNewline(finalNewline)
+    , _encoding(encoding)
+    , _utf8Bom(utf8Bom)
+    , _crlf(crlf) {
     // Build the id->message lookup from the message lines. A duplicate id keeps the last entry, which
     // is what the engine does (message.cc updates the existing entry).
     for (const MsgLine& line : _lines) {
@@ -47,10 +51,21 @@ const std::map<int, Msg::Message>& Msg::getMessages() const {
 }
 
 void Msg::setMessageText(int id, const std::string& text) {
+    // The line is put together in UTF-8 and written in the file's encoding; its audio and comment came
+    // from that encoding, so they go back to the same bytes.
+    const auto encoded = [this](const std::string& utf8) {
+        text::Encoded result = text::fromUtf8(utf8, _encoding);
+        if (result.unencodable) {
+            throw std::runtime_error("The text has " + text::describeCharacter(*result.unencodable)
+                + ", which " + path().filename().string() + " cannot hold: it is in the "
+                + std::string(text::encodingName(_encoding)) + " encoding. Nothing was saved.");
+        }
+        return std::move(result.bytes);
+    };
     for (MsgLine& line : _lines) {
         if (line.kind == MsgLine::Kind::Message && line.id == id) {
+            line.raw = encoded(messageRaw(id, line.audio, text, line.inlineComment)); // keep audio + inline comment
             line.text = text;
-            line.raw = messageRaw(id, line.audio, text, line.inlineComment); // keep audio + inline comment
             _messages[id] = { id, line.audio, text };
             return;
         }
@@ -59,7 +74,7 @@ void Msg::setMessageText(int id, const std::string& text) {
     line.kind = MsgLine::Kind::Message;
     line.id = id;
     line.text = text;
-    line.raw = messageRaw(id, "", text, "");
+    line.raw = encoded(messageRaw(id, "", text, ""));
     _lines.push_back(line);
     _messages[id] = { id, "", text };
 }

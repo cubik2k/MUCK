@@ -73,7 +73,13 @@ namespace {
 
 } // namespace
 
-Msg parseMsg(const std::filesystem::path& path, const std::string& content) {
+Msg parseMsg(const std::filesystem::path& path, const std::string& fileContent) {
+    // The braces are ASCII in every encoding the game uses, so the lines are split and parsed as bytes;
+    // only the fields are converted, and `raw` stays as the file has it.
+    const text::Encoding encoding = text::detectEncoding(fileContent, path);
+    const bool utf8Bom = text::hasUtf8Bom(fileContent);
+    const std::string content = utf8Bom ? fileContent.substr(3) : fileContent;
+
     bool finalNewline = true;
     const std::vector<std::string> rawLines = splitLines(content, finalNewline);
 
@@ -93,9 +99,15 @@ Msg parseMsg(const std::filesystem::path& path, const std::string& content) {
         } else {
             line.kind = MsgLine::Kind::Comment; // '#' comment or any non-message line, kept verbatim
         }
+        if (line.kind == MsgLine::Kind::Message) {
+            line.audio = text::toUtf8(line.audio, encoding);
+            line.text = text::toUtf8(line.text, encoding);
+            line.inlineComment = text::toUtf8(line.inlineComment, encoding);
+        }
         lines.push_back(std::move(line));
     }
-    return Msg(path, std::move(lines), finalNewline);
+    const bool crlf = content.find("\r\n") != std::string::npos;
+    return Msg(path, std::move(lines), finalNewline, encoding, utf8Bom, crlf);
 }
 
 std::unique_ptr<Msg> MsgReader::read() {

@@ -363,6 +363,8 @@ add_library(vault STATIC
     # MSG
     format/msg/Msg.h
     format/msg/Msg.cpp
+    util/TextEncoding.h
+    util/TextEncoding.cpp
 
     # LST
     format/lst/Lst.h

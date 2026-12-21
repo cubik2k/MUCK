@@ -51,9 +51,9 @@ corrected list and the prioritized adopt backlog.
 - [ ] file browser panel has issues with resizing. It is sometimes impossible to change its size or requires several clicks
 - [ ] make sure changing elevations works with the recent changes (probably not)
 
-### Game text encoding (planned, not started)
+### Game text encoding (done, to be checked in the program)
 
-- [ ] Non-English text shows as garbage (location, critter and item names, dialogs): `.msg` bytes are
+- [x] Non-English text shows as garbage (location, critter and item names, dialogs): `.msg` bytes are
       read without conversion and displayed as UTF-8. The editor must work with any language version.
       - Convert in one shared place when `.msg` files are read and written, not list by list.
       - Setting "Game text encoding": Auto (default) or manual 1250, 1251, 1252, 866, UTF-8; show what

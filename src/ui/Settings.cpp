@@ -1,6 +1,7 @@
 #include "Settings.h"
 #include "resource/WritableDataRoot.h"
 #include "util/GameDataPathResolver.h"
+#include "util/TextEncoding.h"
 
 #include <QCoreApplication>
 #include <QStandardPaths>
@@ -207,6 +208,7 @@ QJsonObject Settings::toJson() const {
     ui["windowMaximized"] = _windowMaximized;
     ui["mergeSelectionOutlines"] = _mergeSelectionOutlines;
     ui["edgeScrollEnabled"] = _edgeScrollEnabled;
+    ui["gameTextEncoding"] = _gameTextEncoding;
 
     // Floating dock geometries
     if (!_floatingDockGeometries.isEmpty()) {
@@ -323,6 +325,8 @@ void Settings::fromJson(const QJsonObject& json) {
         if (ui.contains("edgeScrollEnabled")) {
             _edgeScrollEnabled = ui["edgeScrollEnabled"].toBool(true); // Default to true
         }
+
+        setGameTextEncoding(ui["gameTextEncoding"].toString("Auto"));
 
         if (ui.contains("floatingDockGeometries")) {
             QJsonObject floatingDocks = ui["floatingDockGeometries"].toObject();
@@ -516,6 +520,16 @@ bool Settings::getMergeSelectionOutlines() const {
 
 void Settings::setMergeSelectionOutlines(bool merge) {
     _mergeSelectionOutlines = merge;
+}
+
+QString Settings::getGameTextEncoding() const {
+    return _gameTextEncoding;
+}
+
+void Settings::setGameTextEncoding(const QString& name) {
+    const auto encoding = text::encodingFromName(name.toStdString()).value_or(text::Encoding::Auto);
+    _gameTextEncoding = QString::fromUtf8(text::encodingName(encoding).data());
+    text::setGameTextEncoding(encoding);
 }
 
 bool Settings::getEdgeScrollEnabled() const {

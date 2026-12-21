@@ -7,6 +7,7 @@
 #include "ui/QtDialogs.h"
 #include "ui/assets/ModToolsRunner.h"
 #include "util/GameDataPathResolver.h"
+#include "util/TextEncoding.h"
 #include "Application.h"
 
 #include <QApplication>
@@ -22,7 +23,9 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QCheckBox>
+#include <algorithm>
 #include <array>
+#include <utility>
 #include <spdlog/spdlog.h>
 
 namespace geck {
@@ -349,11 +352,40 @@ void SettingsDialog::setupEditorTab() {
     _textEditorWidget = new TextEditorWidget();
     _editorTabLayout->addWidget(_textEditorWidget);
 
+    // The code page of the game's .msg texts: names of places, critters and items, dialogs.
+    auto* encodingRow = new QHBoxLayout();
+    encodingRow->addWidget(new QLabel("Game text encoding:"));
+    _gameTextEncodingCombo = new QComboBox();
+    const text::Encoding autoPick = text::lastAutoEncoding();
+    _gameTextEncodingCombo->addItem(autoPick == text::Encoding::Auto
+            ? QStringLiteral("Auto")
+            : QStringLiteral("Auto (%1)").arg(QString::fromUtf8(text::encodingName(autoPick).data())),
+        QStringLiteral("Auto"));
+    for (const auto& [name, label] : std::array<std::pair<const char*, const char*>, 5> { {
+             { "1250", "1250: Polish, Czech, Hungarian" },
+             { "1251", "1251: Russian (Windows)" },
+             { "1252", "1252: English, French, German, Italian, Spanish" },
+             { "866", "866: Russian (DOS)" },
+             { "UTF-8", "UTF-8" },
+         } }) {
+        _gameTextEncodingCombo->addItem(QString::fromUtf8(label), QString::fromUtf8(name));
+    }
+    encodingRow->addWidget(_gameTextEncodingCombo, 1);
+    _editorTabLayout->addLayout(encodingRow);
+    auto* encodingHint = new QLabel(
+        "Auto reads a file as UTF-8 when it is, else by its language folder (text/polish is 1250), and for "
+        "text/english by the code page of Windows. Choose one when names show wrong letters. Texts are saved "
+        "in the encoding they were read in; a letter it hasn't got is not saved.");
+    encodingHint->setWordWrap(true);
+    encodingHint->setStyleSheet(ui::theme::styles::mutedText());
+    _editorTabLayout->addWidget(encodingHint);
+
     _editorTabLayout->addStretch();
 
     _tabWidget->addTab(_editorTab, "Text Editor");
 
     connect(_textEditorWidget, &TextEditorWidget::configurationChanged, this, &SettingsDialog::onWidgetChanged);
+    connect(_gameTextEncodingCombo, &QComboBox::currentIndexChanged, this, &SettingsDialog::onWidgetChanged);
 }
 
 void SettingsDialog::setupButtonBox() {
@@ -383,6 +415,11 @@ void SettingsDialog::loadSettings() {
     _dataPathsWidget->setScriptSourcePaths(settings.getScriptSourcePaths());
 
     _edgeScrollCheckBox->setChecked(settings.getEdgeScrollEnabled());
+
+    {
+        const QSignalBlocker blockEncoding(_gameTextEncodingCombo);
+        _gameTextEncodingCombo->setCurrentIndex(std::max(0, _gameTextEncodingCombo->findData(settings.getGameTextEncoding())));
+    }
 
     _textEditorWidget->setEditorMode(settings.getTextEditorMode());
     _textEditorWidget->setCustomEditorPath(settings.getCustomEditorPath());
@@ -456,6 +493,13 @@ void SettingsDialog::saveSettings() {
     settings.setScriptSourcePaths(_dataPathsWidget->getScriptSourcePaths());
 
     settings.setEdgeScrollEnabled(_edgeScrollCheckBox->isChecked());
+
+    // Texts already read keep the old encoding until the game data is read again, as for new data paths.
+    const QString encoding = _gameTextEncodingCombo->currentData().toString();
+    if (encoding != settings.getGameTextEncoding()) {
+        settings.setGameTextEncoding(encoding);
+        pathsHaveChanged = true;
+    }
 
     settings.setTextEditorMode(_textEditorWidget->getEditorMode());
     if (_textEditorWidget->getEditorMode() == Settings::TextEditorMode::CUSTOM) {

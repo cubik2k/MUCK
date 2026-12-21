@@ -152,3 +152,24 @@ TEST_CASE("the game's copy of a file, whether a mod's replaces it, and where it 
     CHECK(std::filesystem::equivalent(*onDisk, mod.root() / "data/City.txt"));
     CHECK_FALSE(files.diskPath("maps/nowhere.map").has_value());
 }
+
+TEST_CASE("texts come from the language folder of fallout2.cfg, else from english", "[data_files]") {
+    const DataFolder game("data_files_language");
+    game.write("fallout2.cfg", "[sound]\nlanguage=german\n\n[system]\nexecutable=game\nlanguage = Polish\r\n");
+    game.write("text/english/game/map.msg", "en");
+    game.write("text/polish/game/map.msg", "pl");
+    game.write("text/english/game/pro_item.msg", "only en");
+
+    resource::DataFileSystem files;
+    files.addDataPath(game.root());
+
+    CHECK(files.language() == "polish");
+    CHECK(textOf(files, "text/english/game/map.msg") == "pl");
+    CHECK(textOf(files, "/Text/English/game/map.msg") == "pl");
+    CHECK(textOf(files, "text/english/game/pro_item.msg") == "only en");
+    CHECK(files.localizedPath("text/english/game/map.msg") == std::filesystem::path("text/polish/game/map.msg"));
+    CHECK(files.localizedPath("text/english/game/pro_item.msg") == std::filesystem::path("text/english/game/pro_item.msg"));
+
+    files.setLanguage("english");
+    CHECK(textOf(files, "text/english/game/map.msg") == "en");
+}

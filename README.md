@@ -32,6 +32,10 @@ Alt or Shift adds to the selection, and Ctrl takes out. The same is on the right
 - **Move an area**: type its X and Y, or tick **Move areas with the mouse** and drag it. **Save city.txt** changes only the `world_pos` lines and keeps a copy of the file as it was; **Revert** drops the moves.
 - A saved game probably keeps the old positions, so check them in a new game.
 
+### Texts in any language
+
+Names and dialogs show the letters of any language version: a `.msg` file is read in its code page, and saved in it again. **Preferences > Text Editor > Game text encoding** is Auto, or a code page to choose when names still show wrong letters. Texts come from the language folder `fallout2.cfg` names, as in the game.
+
 ### A mod's files in any case
 
 File names are matched without case, as the game matches them on Windows. Before, a mod's `Scripts\scripts.lst` was passed over for the game's own `scripts\scripts.lst`, so the mod's scripts had no names and were reported missing.

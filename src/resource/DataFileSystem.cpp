@@ -8,7 +8,9 @@
 
 #include <algorithm>
 #include <chrono>
+#include <fstream>
 #include <iterator>
+#include <string_view>
 #include <map>
 #include <regex>
 #include <utility>
@@ -23,6 +25,7 @@ DataFileSystem::DataFileSystem()
 void DataFileSystem::clear() {
     const std::scoped_lock lock(_mutex);
     _spellings.clear();
+    _language = "english";
     _vfs = std::make_shared<vfspp::VirtualFileSystem>();
 }
 
@@ -68,13 +71,82 @@ namespace {
         return path;
     }
 
+    // fallout2.cfg's [system] language, lower case, or "" when the file or the key is missing.
+    std::string configLanguage(const std::filesystem::path& cfg) {
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(cfg, ec)) {
+            return {};
+        }
+        std::ifstream in(cfg);
+        std::string line;
+        bool inSystem = false;
+        while (std::getline(in, line)) {
+            const auto first = line.find_first_not_of(" \t");
+            if (first == std::string::npos || line[first] == ';' || line[first] == '#') {
+                continue;
+            }
+            const std::string trimmed = toLowerAscii(line.substr(first));
+            if (trimmed.front() == '[') {
+                inSystem = trimmed.rfind("[system]", 0) == 0;
+                continue;
+            }
+            if (!inSystem || trimmed.rfind("language", 0) != 0) {
+                continue;
+            }
+            const auto equals = trimmed.find('=');
+            if (equals == std::string::npos || trimmed.find_first_not_of(" \t", 8) != equals) {
+                continue;
+            }
+            std::string value = trimmed.substr(equals + 1);
+            value.erase(0, value.find_first_not_of(" \t"));
+            value.erase(value.find_last_not_of(" \t\r") + 1);
+            // a folder name only: never a path out of "text/"
+            if (!value.empty() && value.find_first_of("/\\.") == std::string::npos) {
+                return value;
+            }
+        }
+        return {};
+    }
+
+    // The fallout2.cfg that goes with a data path: beside a .dat, in the folder, or in the install whose
+    // data folder it is.
+    std::string languageBeside(const std::filesystem::path& path, const std::filesystem::path& mountRoot) {
+        std::error_code ec;
+        const std::filesystem::path folder = std::filesystem::is_directory(path, ec) ? path : path.parent_path();
+        for (const auto& dir : { folder, folder.parent_path(), mountRoot.parent_path() }) {
+            if (dir.empty()) {
+                continue;
+            }
+            if (std::string language = configLanguage(dir / "fallout2.cfg"); !language.empty()) {
+                return language;
+            }
+        }
+        return {};
+    }
+
 } // namespace
+
+std::string DataFileSystem::language() const {
+    const std::scoped_lock lock(_mutex);
+    return _language;
+}
+
+void DataFileSystem::setLanguage(const std::string& language) {
+    const std::scoped_lock lock(_mutex);
+    _language = language.empty() ? "english" : toLowerAscii(language);
+}
 
 void DataFileSystem::addDataPath(const std::filesystem::path& path) {
     const std::scoped_lock lock(_mutex);
     const auto mountRoot = resolveMountRoot(path);
     if (!mountRoot) {
         return;
+    }
+    // The last data path that sits by a fallout2.cfg says the language: a mod set up as its own install
+    // comes after the game.
+    if (std::string language = languageBeside(path, *mountRoot); !language.empty() && language != _language) {
+        spdlog::info("Game language '{}' (fallout2.cfg by '{}')", language, path.string());
+        _language = std::move(language);
     }
     if (*mountRoot != path) {
         spdlog::info("Resolved data path '{}' to '{}'", path.string(), mountRoot->string());
@@ -142,7 +214,39 @@ std::optional<DataFileSystem::MountedFile> DataFileSystem::findIn(const vfspp::I
     return std::nullopt;
 }
 
+std::optional<std::filesystem::path> DataFileSystem::languageVariant(const std::filesystem::path& path) const {
+    static constexpr std::string_view kEnglish = "text/english/";
+    if (_language == "english") {
+        return std::nullopt;
+    }
+    std::string asked = normalizeVfsPath(path).generic_string();
+    asked.erase(0, asked.find_first_not_of('/'));
+    if (asked.size() <= kEnglish.size() || toLowerAscii(asked.substr(0, kEnglish.size())) != kEnglish) {
+        return std::nullopt;
+    }
+    return std::filesystem::path("text/" + _language + "/" + asked.substr(kEnglish.size()));
+}
+
 std::optional<DataFileSystem::MountedFile> DataFileSystem::find(const std::filesystem::path& path) const {
+    // The game reads its texts from its language's folder; the editor falls back to english for a file
+    // that folder hasn't got, where the game would show nothing.
+    if (const auto variant = languageVariant(path)) {
+        if (auto found = findExact(*variant)) {
+            return found;
+        }
+    }
+    return findExact(path);
+}
+
+std::filesystem::path DataFileSystem::localizedPath(const std::filesystem::path& path) const {
+    const std::scoped_lock lock(_mutex);
+    if (const auto variant = languageVariant(path); variant && findExact(*variant)) {
+        return *variant;
+    }
+    return path;
+}
+
+std::optional<DataFileSystem::MountedFile> DataFileSystem::findExact(const std::filesystem::path& path) const {
     const auto fileSystemsOpt = _vfs->GetFilesystems("/");
     if (!fileSystemsOpt) {
         return std::nullopt;

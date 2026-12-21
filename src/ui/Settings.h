@@ -76,6 +76,11 @@ public:
     void setMergeSelectionOutlines(bool merge);
 
     // Whether the cursor near a viewport edge auto-scrolls the map (View menu toggle).
+    // The encoding of the game's texts (util/TextEncoding.h): "Auto", "UTF-8", "1250", "1251", "1252" or
+    // "866". Setting it also sets it for every text read from then on.
+    QString getGameTextEncoding() const;
+    void setGameTextEncoding(const QString& name);
+
     bool getEdgeScrollEnabled() const;
     void setEdgeScrollEnabled(bool enabled);
 
@@ -160,6 +165,7 @@ private:
     QByteArray _dockState;
     bool _windowMaximized = true;        // Default to maximized
     bool _mergeSelectionOutlines = true; // Default: merge touching same-category outlines
+    QString _gameTextEncoding = "Auto";
     bool _edgeScrollEnabled = true;      // Default: auto-scroll when the cursor rests near an edge
     QMap<QString, QByteArray> _floatingDockGeometries;
     QString _version;

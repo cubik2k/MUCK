@@ -1,6 +1,7 @@
 #pragma once
 
 #include "format/IFile.h"
+#include "util/TextEncoding.h"
 
 #include <filesystem>
 #include <map>
@@ -11,8 +12,9 @@ namespace geck {
 
 /// One line of a `.msg` file, preserved for lossless round-trip: a blank line, a `#` comment (or any
 /// non-message line), or a `{id}{audio}{text}` message with an optional trailing `# ...` inline comment.
-/// `raw` is the line content (sans EOL) and is canonical for serialisation, so an unedited line is
-/// reproduced exactly.
+/// `raw` is the line content (sans EOL) as the file's bytes, in its own encoding, and is canonical for
+/// serialisation, so an unedited line is reproduced exactly. `audio`, `text` and `inlineComment` are
+/// UTF-8, converted from the file's encoding.
 struct MsgLine {
     enum class Kind {
         Blank,
@@ -39,10 +41,13 @@ public:
         std::string text;
     };
 
-    Msg(std::filesystem::path path, std::vector<MsgLine> lines, bool finalNewline = true);
+    /// `lines` as read from a file in `encoding`: their `raw` in its bytes, their fields in UTF-8.
+    /// `utf8Bom` keeps the BOM the file started with, and `crlf` its Windows line ends, for the next save.
+    Msg(std::filesystem::path path, std::vector<MsgLine> lines, bool finalNewline = true,
+        text::Encoding encoding = text::Encoding::Utf8, bool utf8Bom = false, bool crlf = false);
 
     /// Construct from an id->message map, synthesising the matching `{id}{audio}{text}` lines. For
-    /// programmatic/synthetic construction (tests, generated messages).
+    /// programmatic/synthetic construction (tests, generated messages). Text in UTF-8, saved as UTF-8.
     Msg(std::filesystem::path path, std::map<int, Message> messages);
 
     /// The message with `id`, or a default-constructed one if absent (legacy lookup behaviour).
@@ -53,13 +58,22 @@ public:
     const std::vector<MsgLine>& lines() const { return _lines; }
     bool finalNewline() const { return _finalNewline; }
 
-    /// Set message `id`'s text, keeping its audio + inline comment, or append a new `{id}{}{text}` line
-    /// if absent (upsert). Updates both the line (for round-trip) and the lookup index.
+    /// The encoding the file is in and is saved in, and whether it starts with a UTF-8 BOM.
+    text::Encoding encoding() const { return _encoding; }
+    bool utf8Bom() const { return _utf8Bom; }
+    bool crlf() const { return _crlf; }
+
+    /// Set message `id`'s UTF-8 text, keeping its audio + inline comment, or append a new `{id}{}{text}`
+    /// line if absent (upsert). Updates both the line (for round-trip) and the lookup index. Throws
+    /// std::runtime_error, changing nothing, when the file's encoding has not got a character of it.
     void setMessageText(int id, const std::string& text);
 
 private:
     std::vector<MsgLine> _lines;
     bool _finalNewline = true;
+    text::Encoding _encoding = text::Encoding::Utf8;
+    bool _utf8Bom = false;
+    bool _crlf = false;
     std::map<int, Message> _messages; // id -> message, derived from the Message lines for fast lookup
 };
 

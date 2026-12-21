@@ -65,7 +65,9 @@ public:
         if (!rawData) {
             throw IOException("Failed to open file from data paths", path);
         }
-        auto resource = ReaderFactory::readFileFromMemory<T>(*rawData, key);
+        // Parsed under the path the bytes came from: a text in the language folder is told its encoding by it.
+        const std::filesystem::path source = _files.localizedPath(path);
+        auto resource = ReaderFactory::readFileFromMemory<T>(*rawData, source == path ? key : normalizeKey(source));
 
         const std::scoped_lock lock(_mutex);
         // Another thread may have cached the same key while we parsed; keep the

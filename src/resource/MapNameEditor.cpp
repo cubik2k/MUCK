@@ -4,6 +4,7 @@
 #include "format/msg/Msg.h"
 #include "reader/maps/MapsTxtReader.h"
 #include "reader/msg/MsgReader.h"
+#include "resource/DataFileSystem.h"
 #include "resource/WritableDataRoot.h"
 #include "util/FileIo.h"
 #include "writer/maps/MapsTxtSerializer.h"
@@ -55,9 +56,15 @@ MapNameEditResult saveMapNames(DataFileSystem& files, const std::filesystem::pat
     }
 
     if (displayName.has_value()) {
-        const std::filesystem::path path = ensureWritableCopy(files, writableRoot, kMapMsg);
-        Msg msg = parseMsg(path, readFile(path));
-        msg.setMessageText(mapIndex * 3 + elevation + 200, *displayName);
+        // the game's language folder when it has map.msg, as the names are read from there
+        const std::string msgPath = files.localizedPath(kMapMsg).generic_string();
+        const std::filesystem::path path = ensureWritableCopy(files, writableRoot, msgPath);
+        Msg msg = parseMsg(msgPath, readFile(path));
+        try {
+            msg.setMessageText(mapIndex * 3 + elevation + 200, *displayName);
+        } catch (const std::runtime_error& e) {
+            return { false, e.what() }; // a letter the file's encoding has not got: neither file is written
+        }
         pending.emplace_back(path, writer::serializeMsg(msg));
     }
 

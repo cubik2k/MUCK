@@ -1,5 +1,7 @@
 #include "DialogueScreenWidget.h"
 
+#include "util/TextEncoding.h"
+
 #include <QContextMenuEvent>
 #include <QMouseEvent>
 #include <QPainter>
@@ -9,6 +11,13 @@
 namespace geck {
 
 namespace {
+
+    // The game's font has its letters at the bytes of the texts' code page, not at Latin-1's: a Polish
+    // font draws 'ą' at 0xB9, as 1250 has it.
+    QByteArray fontBytes(const QString& text) {
+        const std::string bytes = geck::text::fromUtf8(text.toStdString(), geck::text::effectiveGameTextEncoding(), '?').bytes;
+        return QByteArray(bytes.data(), static_cast<qsizetype>(bytes.size()));
+    }
 
     constexpr int SCREEN_W = 640;
     constexpr int SCREEN_H = 480;
@@ -79,7 +88,7 @@ void DialogueScreenWidget::setOptions(const QList<Option>& options) {
 
 int DialogueScreenWidget::textWidth(const QString& text) const {
     int width = 0;
-    const QByteArray bytes = text.toLatin1();
+    const QByteArray bytes = fontBytes(text);
     for (const char c : bytes) {
         const auto ch = static_cast<unsigned char>(c);
         const int w = ch == ' ' ? _font.wordSpacing : (ch < _font.widths.size() ? _font.widths[ch] : 0);
@@ -163,7 +172,7 @@ void DialogueScreenWidget::drawText(QImage& image, int x, int y, const QString& 
     }
     const QImage& sheet = tinted(colour);
     QPainter painter(&image);
-    const QByteArray bytes = text.toLatin1();
+    const QByteArray bytes = fontBytes(text);
     for (const char c : bytes) {
         const auto ch = static_cast<unsigned char>(c);
         if (ch == ' ') {
