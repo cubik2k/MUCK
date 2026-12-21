@@ -2,7 +2,9 @@
 
 Modified from [HogLord69/MUCK](https://github.com/HogLord69/MUCK), commit `87ae844` of 2026-12-19, under the same [Apache License 2.0](LICENSE). The history of this repository shows each change line by line.
 
-## Unreleased
+## 1.1.2 (2026-12-21)
+
+The **About** window is shorter, so that it fits smaller screens, and links to this list. File: `src/ui/dialogs/AboutDialog.cpp`.
 
 ### Added
 

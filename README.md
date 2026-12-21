@@ -26,6 +26,12 @@ Alt or Shift adds to the selection, and Ctrl takes out. The same is on the right
 - **Ctrl+1**, **Ctrl+2** and **Ctrl+3** switch to elevation 1, 2 and 3, and say so when the map hasn't got it.
 - **Selection Panel** on the right-click menu of the one selected thing opens its panel, or hides it.
 
+### World map
+
+- **Filter** the areas: all of them, those known at start or those hidden at start. **Only the mod's** leaves the areas a mod adds or changes.
+- **Move an area**: type its X and Y, or tick **Move areas with the mouse** and drag it. **Save city.txt** changes only the `world_pos` lines and keeps a copy of the file as it was; **Revert** drops the moves.
+- A saved game probably keeps the old positions, so check them in a new game.
+
 ### A mod's files in any case
 
 File names are matched without case, as the game matches them on Windows. Before, a mod's `Scripts\scripts.lst` was passed over for the game's own `scripts\scripts.lst`, so the mod's scripts had no names and were reported missing.
