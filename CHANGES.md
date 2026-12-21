@@ -2,6 +2,18 @@
 
 Modified from [HogLord69/MUCK](https://github.com/HogLord69/MUCK), commit `87ae844` of 2026-12-19, under the same [Apache License 2.0](LICENSE). The history of this repository shows each change line by line.
 
+## 1.1.3 (2026-12-21)
+
+### Fixed
+
+- Names of places, critters and items, and dialogs, in a language other than English showed wrong letters: the game's `.msg` texts were shown as UTF-8 whatever their code page. They are converted when read, and back when saved, in the encoding they were read in; lines that were not edited stay as they were, with their line ends and a UTF-8 BOM. A letter the file's encoding hasn't got is not saved, and the message names it. Files: `src/util/TextEncoding.h`, `src/util/TextEncoding.cpp`, `src/format/msg/Msg.h`, `src/format/msg/Msg.cpp`, `src/reader/msg/MsgReader.cpp`, `src/writer/msg/MsgSerializer.cpp`, `src/resource/MapNameEditor.cpp`, `src/CMakeLists.txt`, `tests/CMakeLists.txt`, `tests/general/test_text_encoding.cpp`, `tests/general/test_msg_roundtrip.cpp`.
+- The dialogue preview draws a letter with the game font's glyph for the texts' code page, not Latin-1's. File: `src/ui/dialogs/DialogueScreenWidget.cpp`.
+
+### Added
+
+- **Game text encoding** in Preferences, on the Text Editor tab: Auto, 1250, 1251, 1252, 866 or UTF-8. Auto takes UTF-8 when a file is in it, else the language folder (`text/polish` is 1250, `text/russian` 866 or 1251), else the code page of Windows, and shows what it picked. Files: `src/ui/Settings.h`, `src/ui/Settings.cpp`, `src/ui/dialogs/SettingsDialog.h`, `src/ui/dialogs/SettingsDialog.cpp`.
+- Texts are read from the language of `fallout2.cfg` (`language` in `[system]`), from `text/english` when that folder hasn't got a file. Files: `src/resource/DataFileSystem.h`, `src/resource/DataFileSystem.cpp`, `src/resource/ResourceRepository.h`, `tests/general/test_data_file_system.cpp`.
+
 ## 1.1.2 (2026-12-21)
 
 The **About** window is shorter, so that it fits smaller screens, and links to this list. File: `src/ui/dialogs/AboutDialog.cpp`.

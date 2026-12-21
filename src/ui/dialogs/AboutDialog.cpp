@@ -81,7 +81,7 @@ void AboutDialog::createContent() {
                                        "<li>selecting by kind, and walls and floors by double-click</li>"
                                        "<li>world map areas that can be filtered and moved</li>"
                                        "<li>visible light sources and better scroll blocker rectangles</li>"
-                                       "<li>a mod's files read whatever the case of their names</li>"
+                                       "<li>a mod's files read in any case of their names, and texts in any language</li>"
                                        "</ul>"
                                        "With fixes from gecko and by <a href=\"https://github.com/cambragol/MUCK\">cambragol</a>. "
                                        "<a href=\"https://github.com/cubik2k/MUCK/blob/master/CHANGES.md\">All changes</a>.<br><br>"
