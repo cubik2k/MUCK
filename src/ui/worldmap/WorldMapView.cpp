@@ -218,6 +218,22 @@ void WorldMapView::revealArea(int areaIndex) {
     }
 }
 
+void WorldMapView::sceneChanged() {
+    if (!_scene) {
+        return;
+    }
+    _image = QImage(_scene->pixels().data(), _scene->width(), _scene->height(),
+        _scene->width() * 4, QImage::Format_RGBA8888);
+    if (_hovered != nullptr && !_scene->isShown(*_hovered)) {
+        _hovered = nullptr;
+    }
+    if (_selected != nullptr && !_scene->isShown(*_selected)) {
+        _selected = nullptr;
+        Q_EMIT areaSelected(nullptr);
+    }
+    update();
+}
+
 void WorldMapView::paintEvent(QPaintEvent*) {
     QPainter painter(this);
     painter.fillRect(rect(), palette().window());
@@ -258,6 +274,9 @@ void WorldMapView::drawVectorMarkers(QPainter& painter) const {
     painter.setPen(Qt::NoPen);
 
     for (const worldmap::AreaMarker& area : _scene->areas()) {
+        if (!_scene->isShown(area)) {
+            continue;
+        }
         const std::vector<float>& profile = _scene->markerProfile(area.size);
         // Two stops are the minimum a gradient can interpolate between; a one-bucket profile would
         // divide by zero below. Only art far smaller than the shipped 12/25/49 px gets there.
@@ -308,7 +327,9 @@ void WorldMapView::drawLabels(QPainter& painter) const {
     std::vector<const worldmap::AreaMarker*> order;
     order.reserve(_scene->areas().size());
     for (const worldmap::AreaMarker& area : _scene->areas()) {
-        order.push_back(&area);
+        if (_scene->isShown(area)) {
+            order.push_back(&area);
+        }
     }
     std::stable_sort(order.begin(), order.end(),
         [this](const worldmap::AreaMarker* a, const worldmap::AreaMarker* b) {
@@ -373,6 +394,23 @@ void WorldMapView::showEvent(QShowEvent* event) {
 }
 
 void WorldMapView::mousePressEvent(QMouseEvent* event) {
+    if (event->button() == Qt::LeftButton && _scene && _areaDragEnabled) {
+        // Moving areas: a press on one picks it up; a press on empty terrain still pans.
+        const QPointF world = toWorld(event->position());
+        if (const worldmap::AreaMarker* area = _scene->areaAt(static_cast<int>(std::floor(world.x())),
+                static_cast<int>(std::floor(world.y())));
+            area != nullptr) {
+            _draggedArea = area->index;
+            _dragAnchorWorld = world;
+            _dragStartWorldPos = QPoint(area->worldX, area->worldY);
+            _selected = area;
+            Q_EMIT areaSelected(_selected);
+            setCursor(Qt::SizeAllCursor);
+            update();
+            QWidget::mousePressEvent(event);
+            return;
+        }
+    }
     if (event->button() == Qt::LeftButton && _scene) {
         _panning = true;
         _dragged = false;
@@ -385,6 +423,17 @@ void WorldMapView::mousePressEvent(QMouseEvent* event) {
 
 void WorldMapView::mouseMoveEvent(QMouseEvent* event) {
     if (!_scene) {
+        return;
+    }
+
+    if (_draggedArea >= 0) {
+        const QPointF delta = toWorld(event->position()) - _dragAnchorWorld;
+        const int worldX = _dragStartWorldPos.x() + static_cast<int>(std::lround(delta.x()));
+        const int worldY = _dragStartWorldPos.y() + static_cast<int>(std::lround(delta.y()));
+        if (_scene->moveArea(_draggedArea, worldX, worldY)) {
+            sceneChanged();
+            Q_EMIT areaMoved(_selected);
+        }
         return;
     }
 
@@ -412,6 +461,12 @@ void WorldMapView::mouseMoveEvent(QMouseEvent* event) {
 }
 
 void WorldMapView::mouseReleaseEvent(QMouseEvent* event) {
+    if (event->button() == Qt::LeftButton && _draggedArea >= 0) {
+        _draggedArea = -1;
+        setCursor(Qt::PointingHandCursor);
+        QWidget::mouseReleaseEvent(event);
+        return;
+    }
     if (event->button() == Qt::LeftButton && _panning) {
         _panning = false;
         setCursor(_hovered != nullptr ? Qt::PointingHandCursor : Qt::OpenHandCursor);

@@ -118,38 +118,118 @@ void DataFileSystem::mount(const vfspp::IFileSystemPtr& fileSystem) {
     _vfs->AddFileSystem("/", fileSystem);
 }
 
+std::optional<DataFileSystem::MountedFile> DataFileSystem::findIn(const vfspp::IFileSystemPtr& fileSystem,
+    const std::filesystem::path& path) const {
+    if (!fileSystem || !fileSystem->IsInitialized()) {
+        return std::nullopt;
+    }
+    const std::string asked = PathUtils::toVfsPath(normalizeVfsPath(path));
+    const std::string lower = toLowerAscii(asked);
+    if (fileSystem->IsFileExists(asked)) {
+        return MountedFile{ fileSystem, asked };
+    }
+    if (lower != asked && fileSystem->IsFileExists(lower)) {
+        return MountedFile{ fileSystem, lower };
+    }
+    const auto spellings = _spellings.find(fileSystem.get());
+    if (spellings == _spellings.end()) {
+        return std::nullopt;
+    }
+    if (const auto spelled = spellings->second.find(lower);
+        spelled != spellings->second.end() && fileSystem->IsFileExists(spelled->second)) {
+        return MountedFile{ fileSystem, spelled->second };
+    }
+    return std::nullopt;
+}
+
 std::optional<DataFileSystem::MountedFile> DataFileSystem::find(const std::filesystem::path& path) const {
     const auto fileSystemsOpt = _vfs->GetFilesystems("/");
     if (!fileSystemsOpt) {
         return std::nullopt;
     }
-    const std::string asked = PathUtils::toVfsPath(normalizeVfsPath(path));
-    const std::string lower = toLowerAscii(asked);
 
     // The last data path that has the file wins, however it spells the name; the exact spelling only
     // decides between two files of one data path, which a case-sensitive disk can hold.
     const auto& fileSystems = fileSystemsOpt->get();
     for (auto it = fileSystems.rbegin(); it != fileSystems.rend(); ++it) {
-        const auto& fileSystem = *it;
-        if (!fileSystem || !fileSystem->IsInitialized()) {
-            continue;
-        }
-        if (fileSystem->IsFileExists(asked)) {
-            return MountedFile{ fileSystem, asked };
-        }
-        if (lower != asked && fileSystem->IsFileExists(lower)) {
-            return MountedFile{ fileSystem, lower };
-        }
-        const auto spellings = _spellings.find(fileSystem.get());
-        if (spellings == _spellings.end()) {
-            continue;
-        }
-        if (const auto spelled = spellings->second.find(lower);
-            spelled != spellings->second.end() && fileSystem->IsFileExists(spelled->second)) {
-            return MountedFile{ fileSystem, spelled->second };
+        if (auto found = findIn(*it, path)) {
+            return found;
         }
     }
     return std::nullopt;
+}
+
+std::optional<std::vector<uint8_t>> DataFileSystem::readMounted(const MountedFile& found) {
+    vfspp::IFilePtr file = found.fileSystem->OpenFile(found.path, vfspp::IFile::FileMode::Read);
+    if (!file || !file->IsOpened()) {
+        return std::nullopt;
+    }
+
+    std::vector<uint8_t> data(file->Size());
+    const size_t bytesRead = file->Read(data, file->Size());
+    if (bytesRead != data.size()) {
+        data.resize(bytesRead);
+    }
+    return data;
+}
+
+std::optional<std::vector<uint8_t>> DataFileSystem::readOriginalRawBytes(const std::filesystem::path& path) const {
+    const std::scoped_lock lock(_mutex);
+    if (!_vfs) {
+        return std::nullopt;
+    }
+    const auto fileSystemsOpt = _vfs->GetFilesystems("/");
+    if (!fileSystemsOpt) {
+        return std::nullopt;
+    }
+    try {
+        for (const auto& fileSystem : fileSystemsOpt->get()) {
+            if (const auto found = findIn(fileSystem, path)) {
+                return readMounted(*found);
+            }
+        }
+    } catch (const FileReaderException& e) {
+        spdlog::warn("DataFileSystem::readOriginalRawBytes: failed to read '{}': {}", path.string(), e.what());
+    }
+    return std::nullopt;
+}
+
+bool DataFileSystem::isFromLaterDataPath(const std::filesystem::path& path) const {
+    const std::scoped_lock lock(_mutex);
+    if (!_vfs) {
+        return false;
+    }
+    const auto fileSystemsOpt = _vfs->GetFilesystems("/");
+    const auto found = find(path);
+    if (!fileSystemsOpt || !found) {
+        return false;
+    }
+    for (const auto& fileSystem : fileSystemsOpt->get()) {
+        if (fileSystem && fileSystem->IsInitialized()) {
+            return fileSystem != found->fileSystem; // the first mount is the game
+        }
+    }
+    return false;
+}
+
+std::optional<std::filesystem::path> DataFileSystem::diskPath(const std::filesystem::path& path) const {
+    const std::scoped_lock lock(_mutex);
+    if (!_vfs) {
+        return std::nullopt;
+    }
+    const auto found = find(path);
+    if (!found) {
+        return std::nullopt;
+    }
+    const auto native = std::dynamic_pointer_cast<vfspp::NativeFileSystem>(found->fileSystem);
+    if (!native) {
+        return std::nullopt;
+    }
+    std::string relative = found->path;
+    while (!relative.empty() && relative.front() == '/') {
+        relative.erase(relative.begin());
+    }
+    return std::filesystem::path(native->BasePath()) / std::filesystem::path(relative);
 }
 
 std::optional<std::vector<uint8_t>> DataFileSystem::readRawBytes(const std::filesystem::path& path) const {
@@ -163,18 +243,7 @@ std::optional<std::vector<uint8_t>> DataFileSystem::readRawBytes(const std::file
         if (!found) {
             return std::nullopt;
         }
-        vfspp::IFilePtr file = found->fileSystem->OpenFile(found->path, vfspp::IFile::FileMode::Read);
-        if (!file || !file->IsOpened()) {
-            return std::nullopt;
-        }
-
-        std::vector<uint8_t> data(file->Size());
-        const size_t bytesRead = file->Read(data, file->Size());
-        if (bytesRead != data.size()) {
-            data.resize(bytesRead);
-        }
-
-        return data;
+        return readMounted(*found);
     } catch (const FileReaderException& e) {
         // A corrupt or truncated archive entry must not crash the app: surface it as "no data" so callers
         // degrade gracefully instead of letting the throw reach abort().

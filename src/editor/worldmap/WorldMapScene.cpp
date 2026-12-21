@@ -8,6 +8,7 @@
 #include "resource/ConfigLoad.h"
 #include "resource/GameResources.h"
 #include "resource/MapNameResolver.h"
+#include "writer/city/CityTxtWorldPos.h"
 
 #include <spdlog/spdlog.h>
 
@@ -66,8 +67,15 @@ namespace {
 
 std::unique_ptr<WorldMapScene> WorldMapScene::load(resource::GameResources& resources) {
     auto scene = std::unique_ptr<WorldMapScene>(new WorldMapScene());
-    scene->_city = resource::loadConfig<CityTxt>(resources, { "data/city.txt", "city.txt" },
-        [](const std::string& text) { return parseCityTxt(text); });
+    // Read by hand rather than through loadConfig: saving a moved area rewrites this very text.
+    for (const char* path : { "data/city.txt", "city.txt" }) {
+        if (const auto bytes = resources.files().readRawBytes(path); bytes.has_value()) {
+            scene->_cityPath = path;
+            scene->_cityText.assign(bytes->begin(), bytes->end());
+            scene->_city = parseCityTxt(scene->_cityText);
+            break;
+        }
+    }
     if (scene->_city.areas.empty()) {
         spdlog::warn("WorldMapScene: no city.txt with [Area NN] sections in the mounted data");
         return nullptr;
@@ -99,6 +107,7 @@ std::unique_ptr<WorldMapScene> WorldMapScene::load(resource::GameResources& reso
     }
     scene->loadMarkerSprites(resources);
     scene->buildAreas(resources);
+    scene->markModAreas(resources);
     scene->composeMarkers();
     return scene;
 }
@@ -239,6 +248,8 @@ void WorldMapScene::buildAreas(resource::GameResources& resources) {
 
         // world_pos is measured from the interface window's origin, so the marker's true place on
         // the worldmap is that minus where the view sits inside the window.
+        marker.worldX = area.worldX;
+        marker.worldY = area.worldY;
         marker.x = area.worldX - WM_VIEW_X;
         marker.y = area.worldY - WM_VIEW_Y;
         const Sprite& sprite = spriteFor(marker.size);
@@ -292,7 +303,9 @@ void WorldMapScene::composeMarkers() {
     if (_markersVisible) {
         // In area order, so overlapping circles stack the way the engine stacks them.
         for (const AreaMarker& area : _areas) {
-            blendMarker(area);
+            if (isShown(area)) {
+                blendMarker(area);
+            }
         }
     }
     expandToPixels();
@@ -319,11 +332,101 @@ void WorldMapScene::setMarkersVisible(bool visible) {
 
 const AreaMarker* WorldMapScene::areaAt(int px, int py) const {
     for (const AreaMarker& area : _areas) {
-        if (area.contains(px, py)) {
+        if (isShown(area) && area.contains(px, py)) {
             return &area;
         }
     }
     return nullptr;
+}
+
+void WorldMapScene::setAreaFilter(const std::function<bool(const AreaMarker&)>& shown) {
+    _shown.clear();
+    if (shown) {
+        _shown.reserve(_areas.size());
+        for (const AreaMarker& area : _areas) {
+            _shown.push_back(shown(area) ? 1 : 0);
+        }
+    }
+    composeMarkers();
+}
+
+bool WorldMapScene::isShown(const AreaMarker& area) const {
+    if (_shown.empty()) {
+        return true;
+    }
+    const auto position = static_cast<std::size_t>(&area - _areas.data());
+    return position >= _shown.size() || _shown[position] != 0;
+}
+
+bool WorldMapScene::moveArea(int areaIndex, int worldX, int worldY) {
+    const auto marker = std::find_if(_areas.begin(), _areas.end(),
+        [areaIndex](const AreaMarker& area) { return area.index == areaIndex; });
+    if (marker == _areas.end()) {
+        return false;
+    }
+    if (marker->worldX == worldX && marker->worldY == worldY) {
+        return true;
+    }
+    marker->worldX = worldX;
+    marker->worldY = worldY;
+    marker->x = worldX - WM_VIEW_X;
+    marker->y = worldY - WM_VIEW_Y;
+    marker->terrain = _world.terrainAt(marker->x + marker->width / 2, marker->y + marker->height / 2);
+    for (CityArea& area : _city.areas) {
+        if (area.index == areaIndex) {
+            area.worldX = worldX;
+            area.worldY = worldY;
+        }
+    }
+    _moved.insert(areaIndex);
+    composeMarkers();
+    return true;
+}
+
+std::string WorldMapScene::cityTextWithMoves() const {
+    std::string text = _cityText;
+    for (const int index : _moved) {
+        if (const CityArea* area = _city.find(index); area != nullptr) {
+            text = withWorldPos(text, index, area->worldX, area->worldY);
+        }
+    }
+    return text;
+}
+
+namespace {
+
+    bool sameEntrances(const std::vector<CityEntrance>& a, const std::vector<CityEntrance>& b) {
+        return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const CityEntrance& x, const CityEntrance& y) {
+            return x.on == y.on && x.townX == y.townX && x.townY == y.townY && x.map == y.map
+                && x.elevation == y.elevation && x.tile == y.tile && x.orientation == y.orientation;
+        });
+    }
+
+    bool sameArea(const CityArea& a, const CityArea& b) {
+        return a.name == b.name && a.worldX == b.worldX && a.worldY == b.worldY && a.startOn == b.startOn
+            && a.locked == b.locked && a.size == b.size && a.townMapArtIndex == b.townMapArtIndex
+            && a.townMapLabelArtIndex == b.townMapLabelArtIndex && sameEntrances(a.entrances, b.entrances);
+    }
+
+} // namespace
+
+void WorldMapScene::markModAreas(resource::GameResources& resources) {
+    // The game's city.txt is the one the first data path holds; with no mod over it, nothing differs.
+    CityTxt original;
+    if (const auto bytes = resources.files().readOriginalRawBytes(_cityPath); bytes.has_value()) {
+        original = parseCityTxt(std::string(bytes->begin(), bytes->end()));
+    }
+    for (AreaMarker& marker : _areas) {
+        const CityArea* now = _city.find(marker.index);
+        const CityArea* before = original.find(marker.index);
+        marker.fromMod = now != nullptr && (before == nullptr || !sameArea(*now, *before));
+        for (const std::string& mapFile : marker.mapFiles) {
+            if (marker.fromMod) {
+                break;
+            }
+            marker.fromMod = resources.files().isFromLaterDataPath("maps/" + mapFile);
+        }
+    }
 }
 
 std::string WorldMapScene::terrainAt(int px, int py) const {

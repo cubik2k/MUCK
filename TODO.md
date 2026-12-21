@@ -50,3 +50,20 @@ corrected list and the prioritized adopt backlog.
 - [ ] scroll block drawing mode draws the rectangle in the isometric projection (diagonal) instead of screen projection
 - [ ] file browser panel has issues with resizing. It is sometimes impossible to change its size or requires several clicks
 - [ ] make sure changing elevations works with the recent changes (probably not)
+
+### Game text encoding (planned, not started)
+
+- [ ] Non-English text shows as garbage (location, critter and item names, dialogs): `.msg` bytes are
+      read without conversion and displayed as UTF-8. The editor must work with any language version.
+      - Convert in one shared place when `.msg` files are read and written, not list by list.
+      - Setting "Game text encoding": Auto (default) or manual 1250, 1251, 1252, 866, UTF-8; show what
+        Auto picked, e.g. "Auto (1250)".
+      - Auto order per file: UTF-8 (BOM or valid multi-byte text), then the language folder
+        (french/german/italian/spanish: 1252, polish: 1250, russian: 866 or 1251 by byte distribution),
+        otherwise (english and others) the Windows code page. A manual choice overrides all of it.
+      - Save in the encoding the file was read in; lines that were not edited stay byte for byte.
+      - Refuse to save a character the encoding does not have and name it; never write `?`.
+      - Edited map names are currently written to `map.msg` as UTF-8 (seen in code, not reproduced).
+      - Use the game's language folder instead of the hard-coded `text/english/`, falling back to
+        `english` when a file is missing.
+      - Check the other text sources too, e.g. the dialog preview converts text to Latin-1.

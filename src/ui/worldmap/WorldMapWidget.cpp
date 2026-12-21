@@ -5,7 +5,13 @@
 #include "ui/worldmap/WorldMapView.h"
 
 #include <QCheckBox>
+#include <QComboBox>
+#include <QDateTime>
+#include <QFormLayout>
+#include <QGroupBox>
 #include <QHBoxLayout>
+#include <QMessageBox>
+#include <QSpinBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -15,7 +21,12 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include "resource/GameResources.h"
+
 #include <spdlog/spdlog.h>
+
+#include <fstream>
+#include <system_error>
 
 namespace geck {
 
@@ -25,6 +36,17 @@ namespace {
     constexpr int AREA_LIST_WIDTH = 220;
 
     constexpr int AREA_INDEX_ROLE = Qt::UserRole;
+
+    // The choices of the shown-at-start filter, in the combo box's order.
+    enum class StartFilter {
+        All = 0,
+        Known = 1,
+        Hidden = 2,
+    };
+
+    // world_pos is a screen position in the engine's 640x480 interface; this leaves room past the
+    // edges of the biggest worldmaps without letting a typo throw an area into the thousands.
+    constexpr int MAX_WORLD_POS = 4000;
 
 } // namespace
 
@@ -60,6 +82,19 @@ void WorldMapWidget::setupUi() {
     labels->setToolTip(tr("Draw the area names under their circles"));
     connect(labels, &QCheckBox::toggled, this, [this](bool on) { _view->setLabelsVisible(on); });
     toolbar->addWidget(labels);
+
+    _shownFilter = new QComboBox(this);
+    _shownFilter->addItem(tr("All areas"));
+    _shownFilter->addItem(tr("Known at start"));
+    _shownFilter->addItem(tr("Hidden at start"));
+    _shownFilter->setToolTip(tr("Show the areas the player knows from the start (start_state=On), the ones to be found, or all"));
+    connect(_shownFilter, &QComboBox::currentIndexChanged, this, [this](int) { applyAreaFilter(); });
+    toolbar->addWidget(_shownFilter);
+
+    _modOnly = new QCheckBox(tr("Only the mod's"), this);
+    _modOnly->setToolTip(tr("Only areas that are new or changed in the mod's city.txt, or that lead to a map of the mod"));
+    connect(_modOnly, &QCheckBox::toggled, this, [this](bool) { applyAreaFilter(); });
+    toolbar->addWidget(_modOnly);
 
     auto* fit = new QToolButton(this);
     fit->setText(tr("Fit"));
@@ -112,6 +147,10 @@ void WorldMapWidget::setupUi() {
     connect(_view, &WorldMapView::areaSelected, this, &WorldMapWidget::onAreaSelected);
     connect(_view, &WorldMapView::areaActivated, this, &WorldMapWidget::onAreaActivated);
     connect(_view, &WorldMapView::hovered, this, &WorldMapWidget::onHovered);
+    connect(_view, &WorldMapView::areaMoved, this, [this](const worldmap::AreaMarker* area) {
+        showPosition(area);
+        updateChangesState();
+    });
 
     // Right: the area list, filtered.
     auto* side = new QWidget(splitter);
@@ -146,6 +185,44 @@ void WorldMapWidget::setupUi() {
     });
     sideLayout->addWidget(_openMapButton);
 
+    // The selected area's place on the world map, as city.txt's world_pos gives it.
+    auto* position = new QGroupBox(tr("Position (world_pos)"), side);
+    auto* positionLayout = new QFormLayout(position);
+    _posX = new QSpinBox(position);
+    _posY = new QSpinBox(position);
+    for (QSpinBox* spin : { _posX, _posY }) {
+        spin->setRange(0, MAX_WORLD_POS);
+        spin->setKeyboardTracking(false); // typing 123 moves the area once, not to 1, 12 and 123
+        spin->setEnabled(false);
+        connect(spin, &QSpinBox::valueChanged, this, [this](int) { onPositionEdited(); });
+    }
+    positionLayout->addRow(tr("X:"), _posX);
+    positionLayout->addRow(tr("Y:"), _posY);
+
+    _dragAreas = new QCheckBox(tr("Move areas with the mouse"), position);
+    _dragAreas->setToolTip(tr("Drag an area's circle to move it; dragging empty terrain still moves the map"));
+    connect(_dragAreas, &QCheckBox::toggled, this, [this](bool on) { _view->setAreaDragEnabled(on); });
+    positionLayout->addRow(_dragAreas);
+
+    auto* buttons = new QHBoxLayout();
+    _saveButton = new QToolButton(position);
+    _saveButton->setText(tr("Save city.txt"));
+    _saveButton->setToolTip(tr("Write the moved areas into city.txt. A new game starts with them; a saved game keeps the places it was saved with."));
+    connect(_saveButton, &QToolButton::clicked, this, [this] { saveCity(); });
+    buttons->addWidget(_saveButton);
+    _revertButton = new QToolButton(position);
+    _revertButton->setText(tr("Revert"));
+    _revertButton->setToolTip(tr("Put the moved areas back where city.txt has them"));
+    connect(_revertButton, &QToolButton::clicked, this, [this] { reload(); });
+    buttons->addWidget(_revertButton);
+    buttons->addStretch();
+    positionLayout->addRow(buttons);
+
+    _changes = new QLabel(position);
+    _changes->setWordWrap(true);
+    positionLayout->addRow(_changes);
+    sideLayout->addWidget(position);
+
     splitter->addWidget(side);
     splitter->setStretchFactor(0, 1);
     splitter->setStretchFactor(1, 0);
@@ -175,9 +252,12 @@ bool WorldMapWidget::reload() {
     }
 
     _canvasStack->setCurrentWidget(_view);
-    refreshAreaList();
+    _selectedIndex = -1;
+    showPosition(nullptr);
+    applyAreaFilter();
     showMissingArt();
-    _summary->setText(tr("%1 areas").arg(_scene->areas().size()));
+    _changes->clear();
+    updateChangesState();
     return true;
 }
 
@@ -212,6 +292,9 @@ void WorldMapWidget::refreshAreaList() {
     for (const worldmap::AreaMarker& area : _scene->areas()) {
         const QString label = QString::fromStdString(area.label());
         const QString internal = QString::fromStdString(area.name);
+        if (!passesAreaFilter(area)) {
+            continue;
+        }
         if (!filter.isEmpty()
             && !label.contains(filter, Qt::CaseInsensitive)
             && !internal.contains(filter, Qt::CaseInsensitive)) {
@@ -235,6 +318,7 @@ void WorldMapWidget::onFilterChanged(const QString&) {
 void WorldMapWidget::onAreaSelected(const worldmap::AreaMarker* area) {
     _selectedMapFile = area != nullptr && !area->mapFiles.empty() ? area->mapFiles.front() : std::string();
     _openMapButton->setEnabled(!_selectedMapFile.empty());
+    showPosition(area);
 
     if (area == nullptr) {
         return;
@@ -248,6 +332,144 @@ void WorldMapWidget::onAreaSelected(const worldmap::AreaMarker* area) {
             break;
         }
     }
+}
+
+void WorldMapWidget::setWritableRoot(std::function<std::optional<std::filesystem::path>()> writableRoot) {
+    _writableRoot = std::move(writableRoot);
+}
+
+bool WorldMapWidget::passesAreaFilter(const worldmap::AreaMarker& area) const {
+    switch (static_cast<StartFilter>(_shownFilter->currentIndex())) {
+        case StartFilter::Known:
+            if (!area.knownAtStart) {
+                return false;
+            }
+            break;
+        case StartFilter::Hidden:
+            if (area.knownAtStart) {
+                return false;
+            }
+            break;
+        case StartFilter::All:
+            break;
+    }
+    return !_modOnly->isChecked() || area.fromMod;
+}
+
+void WorldMapWidget::applyAreaFilter() {
+    if (!_scene) {
+        return;
+    }
+    _scene->setAreaFilter([this](const worldmap::AreaMarker& area) { return passesAreaFilter(area); });
+    _view->sceneChanged();
+    refreshAreaList();
+
+    int shown = 0;
+    for (const worldmap::AreaMarker& area : _scene->areas()) {
+        shown += _scene->isShown(area) ? 1 : 0;
+    }
+    const auto total = static_cast<int>(_scene->areas().size());
+    _summary->setText(shown == total ? tr("%1 areas").arg(total) : tr("%1 of %2 areas").arg(shown).arg(total));
+}
+
+void WorldMapWidget::showPosition(const worldmap::AreaMarker* area) {
+    _selectedIndex = area != nullptr ? area->index : -1;
+    for (QSpinBox* spin : { _posX, _posY }) {
+        const QSignalBlocker blocker(spin);
+        spin->setEnabled(area != nullptr);
+    }
+    const QSignalBlocker blockX(_posX);
+    const QSignalBlocker blockY(_posY);
+    _posX->setValue(area != nullptr ? area->worldX : 0);
+    _posY->setValue(area != nullptr ? area->worldY : 0);
+}
+
+void WorldMapWidget::onPositionEdited() {
+    if (!_scene || _selectedIndex < 0) {
+        return;
+    }
+    if (_scene->moveArea(_selectedIndex, _posX->value(), _posY->value())) {
+        _view->sceneChanged();
+        updateChangesState();
+    }
+}
+
+void WorldMapWidget::updateChangesState() {
+    const auto moved = _scene ? static_cast<int>(_scene->movedAreas().size()) : 0;
+    _saveButton->setEnabled(moved > 0);
+    _revertButton->setEnabled(moved > 0);
+    if (moved > 0) {
+        _changes->setText(tr("%n area(s) moved, not saved", "", moved));
+    }
+}
+
+bool WorldMapWidget::hasUnsavedChanges() const {
+    return _scene && !_scene->movedAreas().empty();
+}
+
+bool WorldMapWidget::confirmDiscard() {
+    if (!hasUnsavedChanges()) {
+        return true;
+    }
+    const auto choice = QMessageBox::warning(this, tr("World Map"),
+        tr("Areas were moved on the world map and not saved. Save city.txt?"),
+        QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
+    if (choice == QMessageBox::Save) {
+        return saveCity();
+    }
+    return choice == QMessageBox::Discard;
+}
+
+bool WorldMapWidget::saveCity() {
+    if (!hasUnsavedChanges()) {
+        return true;
+    }
+
+    // Over the file the game reads when it lies in a folder; one inside a .dat goes to the
+    // writable data folder, where it takes precedence over the archive.
+    std::optional<std::filesystem::path> target = _resources.files().diskPath(_scene->cityPath());
+    if (!target && _writableRoot) {
+        if (const auto root = _writableRoot()) {
+            target = *root / std::filesystem::path(_scene->cityPath());
+        }
+    }
+    if (!target) {
+        QMessageBox::warning(this, tr("World Map"),
+            tr("There is no folder to save city.txt to. Add a writable data folder in Preferences."));
+        return false;
+    }
+
+    std::error_code ec;
+    std::filesystem::create_directories(target->parent_path(), ec);
+    if (std::filesystem::exists(*target, ec)) {
+        // The file is the mod's own work, so the version it replaces stays next to it.
+        const std::string stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss")).toStdString();
+        std::filesystem::path backup = *target;
+        backup += ".bak-" + stamp;
+        std::filesystem::copy_file(*target, backup, std::filesystem::copy_options::overwrite_existing, ec);
+        if (ec) {
+            QMessageBox::warning(this, tr("World Map"),
+                tr("Could not back up %1: %2").arg(QString::fromStdWString(target->wstring()), QString::fromStdString(ec.message())));
+            return false;
+        }
+    }
+
+    const std::string text = _scene->cityTextWithMoves();
+    std::ofstream out(*target, std::ios::binary | std::ios::trunc);
+    out.write(text.data(), static_cast<std::streamsize>(text.size()));
+    out.close();
+    if (!out) {
+        QMessageBox::warning(this, tr("World Map"), tr("Could not write %1.").arg(QString::fromStdWString(target->wstring())));
+        return false;
+    }
+
+    _resources.files().refresh(); // so the next read, and the next reload, see the saved file
+    _scene->markSaved();
+    updateChangesState();
+    _changes->setText(tr("Saved to %1. A new game starts with these places; a saved game keeps the ones it was saved with.")
+                          .arg(QString::fromStdWString(target->wstring())));
+    spdlog::info("World map: saved city.txt to {}", target->string());
+    return true;
 }
 
 void WorldMapWidget::onAreaActivated(const worldmap::AreaMarker* area) {

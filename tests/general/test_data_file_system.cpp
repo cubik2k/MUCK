@@ -124,3 +124,31 @@ TEST_CASE("an art path has its type in any case", "[data_files]") {
     CHECK(resource::frmTypeForArtPath("/Art/Walls/FEN1000.FRM") == Frm::FRM_TYPE::WALL);
     CHECK(resource::frmTypeForArtPath("art/scenery/block.frm") == Frm::FRM_TYPE::SCENERY);
 }
+
+TEST_CASE("the game's copy of a file, whether a mod's replaces it, and where it lies", "[data_files]") {
+    const DataFolder game("data_files_original_game");
+    game.write("data/city.txt", "game");
+    game.write("maps/desert1.map", "game");
+    const DataFolder mod("data_files_original_mod");
+    mod.write("data/City.txt", "mod");
+    mod.write("maps/flagstaff.map", "mod");
+
+    resource::DataFileSystem files;
+    files.addDataPath(game.root());
+    files.addDataPath(mod.root());
+
+    CHECK(textOf(files, "data/city.txt") == "mod");
+    const auto original = files.readOriginalRawBytes("data/city.txt");
+    REQUIRE(original.has_value());
+    CHECK(std::string(original->begin(), original->end()) == "game");
+
+    CHECK(files.isFromLaterDataPath("data/city.txt"));
+    CHECK(files.isFromLaterDataPath("maps/flagstaff.map"));
+    CHECK_FALSE(files.isFromLaterDataPath("maps/desert1.map"));
+    CHECK_FALSE(files.isFromLaterDataPath("maps/nowhere.map"));
+
+    const auto onDisk = files.diskPath("data/city.txt");
+    REQUIRE(onDisk.has_value());
+    CHECK(std::filesystem::equivalent(*onDisk, mod.root() / "data/City.txt"));
+    CHECK_FALSE(files.diskPath("maps/nowhere.map").has_value());
+}

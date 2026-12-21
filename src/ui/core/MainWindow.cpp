@@ -2102,6 +2102,7 @@ void MainWindow::rebuildGameResourcesFromSettings() {
     // The world map holds art and city.txt from the old resources; drop it so the next Show rebuilds
     // it against the new mounts (and so nothing keeps the retired GameResources alive).
     if (_worldMapWidget != nullptr) {
+        _worldMapWidget->confirmDiscard(); // the data changes either way; this only offers to save first
         if (_worldMapAction != nullptr) {
             _worldMapAction->setChecked(false);
         }
@@ -2254,6 +2255,10 @@ bool MainWindow::maybeSaveChanges() {
 void MainWindow::closeEvent(QCloseEvent* event) {
     if (!maybeSaveChanges()) {
         event->ignore(); // user cancelled the quit to keep their unsaved map
+        return;
+    }
+    if (_worldMapWidget != nullptr && !_worldMapWidget->confirmDiscard()) {
+        event->ignore(); // areas moved on the world map and not saved
         return;
     }
     // Persist the layout on a normal quit; the destructor runs too late/unreliably (skipped entirely
@@ -4155,6 +4160,9 @@ void MainWindow::toggleWorldMap(bool show) {
 
     if (_worldMapWidget == nullptr) {
         _worldMapWidget = new WorldMapWidget(*_resourcesShared, this);
+        _worldMapWidget->setWritableRoot([this]() -> std::optional<std::filesystem::path> {
+            return _settings ? _settings->resolveWritableDataPath() : std::nullopt;
+        });
         connect(_worldMapWidget, &WorldMapWidget::openMapRequested, this, [this](const QString& mapFileName) {
             // The worldmap knows areas by .map filename; the loader wants the VFS path.
             const std::string mapPath = findMountedMapPath(mapFileName);

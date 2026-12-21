@@ -45,6 +45,12 @@ public:
     /// Scrolls an area into the middle of the view and selects it.
     void revealArea(int areaIndex);
 
+    /// Call after the scene redrew (a filter, a moved area): shows the new pixels and lets go of a
+    /// selected area that is no longer shown.
+    void sceneChanged();
+    /// While on, dragging an area with the left button moves it instead of panning the map.
+    void setAreaDragEnabled(bool enabled) { _areaDragEnabled = enabled; }
+
 Q_SIGNALS:
     /// The user clicked an area (or empty terrain, in which case the pointer is null).
     void areaSelected(const geck::worldmap::AreaMarker* area);
@@ -52,6 +58,8 @@ Q_SIGNALS:
     void areaActivated(const geck::worldmap::AreaMarker* area);
     /// The pointer moved to a new worldmap pixel, over @p area (may be null). For a status bar.
     void hovered(int worldX, int worldY, const geck::worldmap::AreaMarker* area);
+    /// The user dragged an area to a new world_pos; the scene has it there already.
+    void areaMoved(const geck::worldmap::AreaMarker* area);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -94,6 +102,11 @@ private:
     /// A scene can arrive before the widget has been laid out, when width()/height() are still
     /// meaningless; the fit then waits for the first real size.
     bool _fitPending = false;
+
+    bool _areaDragEnabled = false;
+    int _draggedArea = -1;     ///< index of the area being dragged, -1 when none
+    QPointF _dragAnchorWorld;  ///< the worldmap pixel the drag started on
+    QPoint _dragStartWorldPos; ///< the dragged area's world_pos when the drag started
 
     bool _panning = false;
     QPoint _panAnchor;

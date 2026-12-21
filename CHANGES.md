@@ -2,6 +2,13 @@
 
 Modified from [HogLord69/MUCK](https://github.com/HogLord69/MUCK), commit `87ae844` of 2026-12-19, under the same [Apache License 2.0](LICENSE). The history of this repository shows each change line by line.
 
+## Unreleased
+
+### Added
+
+- World map: a filter for the areas, all of them, those known at start or those hidden at start, and **Only the mod's**, which leaves the areas a mod adds or changes. Files: `src/editor/worldmap/WorldMapScene.h`, `src/editor/worldmap/WorldMapScene.cpp`, `src/ui/worldmap/WorldMapView.h`, `src/ui/worldmap/WorldMapView.cpp`, `src/ui/worldmap/WorldMapWidget.h`, `src/ui/worldmap/WorldMapWidget.cpp`, `src/resource/DataFileSystem.h`, `src/resource/DataFileSystem.cpp`, `tests/general/test_data_file_system.cpp`.
+- World map: an area can be moved, by typing its X and Y or by dragging it with **Move areas with the mouse** ticked. **Save city.txt** changes only the `world_pos` lines and keeps a copy of the file as it was, **Revert** drops the moves, and quitting with unsaved moves asks first. Files: `src/writer/city/CityTxtWorldPos.h`, `src/writer/city/CityTxtWorldPos.cpp`, the world map files above, `src/ui/core/MainWindow.cpp`, `src/CMakeLists.txt`, `tests/CMakeLists.txt`, `tests/general/test_city_world_pos.cpp`.
+
 ## 1.1.1 (2026-12-20)
 
 ### Added

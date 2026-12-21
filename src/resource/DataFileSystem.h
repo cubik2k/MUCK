@@ -52,6 +52,14 @@ public:
     [[nodiscard]] std::vector<std::filesystem::path> list(const std::string& pattern = "*") const;
     std::optional<MountedSourceInfo> sourceInfo(const std::filesystem::path& path) const;
 
+    /// `path` as the first data path that has it holds it, e.g. the game's own copy under a mod's.
+    [[nodiscard]] std::optional<std::vector<uint8_t>> readOriginalRawBytes(const std::filesystem::path& path) const;
+    /// Whether the copy in use comes from a data path other than the first one mounted, which is
+    /// the game itself: a mod's or a patch's file, new or replacing the game's.
+    [[nodiscard]] bool isFromLaterDataPath(const std::filesystem::path& path) const;
+    /// Where the copy in use lies on disk; nullopt when it is inside a .dat, or not mounted.
+    [[nodiscard]] std::optional<std::filesystem::path> diskPath(const std::filesystem::path& path) const;
+
     /// Every initialized mount, in the order the data paths were added. Lookups probe the
     /// mounts in the REVERSE of this order (see sourceInfo), so a later entry shadows an
     /// earlier one that provides the same path.
@@ -69,6 +77,8 @@ private:
     // Callers hold _mutex.
     void mount(const vfspp::IFileSystemPtr& fileSystem);
     [[nodiscard]] std::optional<MountedFile> find(const std::filesystem::path& path) const;
+    [[nodiscard]] std::optional<MountedFile> findIn(const vfspp::IFileSystemPtr& fileSystem, const std::filesystem::path& path) const;
+    [[nodiscard]] static std::optional<std::vector<uint8_t>> readMounted(const MountedFile& found);
 
     static std::filesystem::path normalizeVfsPath(const std::filesystem::path& path);
     static std::string globToRegexPattern(const std::string& pattern);

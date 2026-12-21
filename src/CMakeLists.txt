@@ -459,6 +459,8 @@ add_library(vault STATIC
 
     reader/city/CityTxtReader.h
     reader/city/CityTxtReader.cpp
+    writer/city/CityTxtWorldPos.h
+    writer/city/CityTxtWorldPos.cpp
 
     reader/worldmap/WorldmapTxtReader.h
     reader/worldmap/WorldmapTxtReader.cpp

@@ -6,7 +6,9 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <memory>
+#include <set>
 #include <optional>
 #include <string>
 #include <tuple>
@@ -46,6 +48,11 @@ struct AreaMarker {
     int height = 0;
     bool knownAtStart = false;
     bool locked = false;
+    int worldX = 0; ///< city.txt world_pos x
+    int worldY = 0; ///< city.txt world_pos y
+    /// The mod's own: new or changed in city.txt against the game's, or leading to a map that a
+    /// later data path than the game's adds or replaces.
+    bool fromMod = false;
     std::string terrain;               ///< the terrain under the marker, "" if the grid is absent
     std::vector<std::string> mapFiles; ///< .map files this area's entrances lead to
 
@@ -94,6 +101,22 @@ public:
     /// in the order city.txt declares them — so where markers overlap, the earlier section wins.
     [[nodiscard]] const AreaMarker* areaAt(int px, int py) const;
 
+    /// Which areas are drawn and clickable; the others are left out of the image and of areaAt().
+    /// Recomposes the canvas. An empty function shows them all.
+    void setAreaFilter(const std::function<bool(const AreaMarker&)>& shown);
+    [[nodiscard]] bool isShown(const AreaMarker& area) const;
+
+    /// Moves an area to a new city.txt world_pos and redraws. False when there is no such area.
+    bool moveArea(int areaIndex, int worldX, int worldY);
+    /// Areas moved since the load or the last markSaved(), by index.
+    [[nodiscard]] const std::set<int>& movedAreas() const { return _moved; }
+    /// The city.txt that was read, with the moved areas' world_pos written into it.
+    [[nodiscard]] std::string cityTextWithMoves() const;
+    /// The moves are on disk now.
+    void markSaved() { _moved.clear(); }
+    /// The path of the city.txt that was read, as the mounted data names it.
+    [[nodiscard]] const std::string& cityPath() const { return _cityPath; }
+
     /// Redraws with markers shown or hidden. Recomposes the whole canvas (a few milliseconds for
     /// the shipped 1400x1500 worldmap), which is fine for a toggle.
     void setMarkersVisible(bool visible);
@@ -137,6 +160,7 @@ private:
     void loadMarkerSprites(resource::GameResources& resources);
     void buildMarkerProfile(Sprite& sprite) const;
     void buildAreas(resource::GameResources& resources);
+    void markModAreas(resource::GameResources& resources);
     void composeMarkers();
     void expandToPixels();
 
@@ -145,6 +169,10 @@ private:
     bool blendMarker(const AreaMarker& area);
 
     CityTxt _city;
+    std::string _cityPath; ///< "data/city.txt" or "city.txt", whichever was mounted
+    std::string _cityText; ///< its bytes as read, the code page untouched
+    std::vector<char> _shown; ///< by position in _areas; empty while every area is shown
+    std::set<int> _moved;
     WorldmapTxt _world;
 
     int _width = 0;

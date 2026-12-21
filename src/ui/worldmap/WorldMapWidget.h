@@ -2,11 +2,17 @@
 
 #include <QWidget>
 
+#include <filesystem>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 
+class QCheckBox;
+class QComboBox;
 class QLabel;
 class QLineEdit;
+class QSpinBox;
 class QListWidget;
 class QStackedWidget;
 class QToolButton;
@@ -43,6 +49,13 @@ public:
     /// True once a worldmap has been loaded successfully.
     [[nodiscard]] bool hasScene() const;
 
+    /// Where a city.txt read from a .dat is saved: the writable data folder, or nullopt.
+    void setWritableRoot(std::function<std::optional<std::filesystem::path>()> writableRoot);
+    /// Areas moved and not saved yet.
+    [[nodiscard]] bool hasUnsavedChanges() const;
+    /// Asks whether to save the moved areas first. False when the user cancels.
+    bool confirmDiscard();
+
 Q_SIGNALS:
     /// The user asked to open a map belonging to an area (double-click, or the Open Map button).
     void openMapRequested(const QString& mapFileName);
@@ -57,6 +70,13 @@ private:
     void onAreaActivated(const worldmap::AreaMarker* area);
     void onHovered(int worldX, int worldY, const worldmap::AreaMarker* area);
     void onFilterChanged(const QString& text);
+    /// Whether an area passes the shown-at-start and mod filters (the text filter is the list's alone).
+    [[nodiscard]] bool passesAreaFilter(const worldmap::AreaMarker& area) const;
+    void applyAreaFilter();
+    void showPosition(const worldmap::AreaMarker* area);
+    void onPositionEdited();
+    void updateChangesState();
+    bool saveCity();
 
     resource::GameResources& _resources;
 
@@ -69,6 +89,16 @@ private:
     QLineEdit* _filter = nullptr;
     QListWidget* _areaList = nullptr;
     QToolButton* _openMapButton = nullptr;
+    QComboBox* _shownFilter = nullptr; ///< all / known at start / hidden at start
+    QCheckBox* _modOnly = nullptr;
+    QSpinBox* _posX = nullptr;
+    QSpinBox* _posY = nullptr;
+    QCheckBox* _dragAreas = nullptr;
+    QToolButton* _saveButton = nullptr;
+    QToolButton* _revertButton = nullptr;
+    QLabel* _changes = nullptr;
+    int _selectedIndex = -1; ///< city.txt index of the selected area, -1 when none
+    std::function<std::optional<std::filesystem::path>()> _writableRoot;
 
     std::shared_ptr<worldmap::WorldMapScene> _scene;
     std::string _selectedMapFile; ///< the first map of the selected area, "" when none
