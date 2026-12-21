@@ -464,7 +464,7 @@ bool WorldMapWidget::saveCity() {
     }
 
     _resources.files().refresh(); // so the next read, and the next reload, see the saved file
-    _scene->markSaved();
+    _scene->markSaved(text);
     updateChangesState();
     _changes->setText(tr("Saved to %1. A new game starts with these places; a saved game keeps the ones it was saved with.")
                           .arg(QString::fromStdWString(target->wstring())));

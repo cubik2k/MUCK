@@ -11,6 +11,7 @@
 #include <set>
 #include <optional>
 #include <string>
+#include <utility>
 #include <tuple>
 #include <vector>
 
@@ -112,8 +113,12 @@ public:
     [[nodiscard]] const std::set<int>& movedAreas() const { return _moved; }
     /// The city.txt that was read, with the moved areas' world_pos written into it.
     [[nodiscard]] std::string cityTextWithMoves() const;
-    /// The moves are on disk now.
-    void markSaved() { _moved.clear(); }
+    /// The moves are on disk now, as `savedText` (what cityTextWithMoves gave): the next save starts from
+    /// it, so the moves saved before stay in the file.
+    void markSaved(std::string savedText) {
+        _cityText = std::move(savedText);
+        _moved.clear();
+    }
     /// The path of the city.txt that was read, as the mounted data names it.
     [[nodiscard]] const std::string& cityPath() const { return _cityPath; }
 

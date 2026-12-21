@@ -2,6 +2,12 @@
 
 Modified from [HogLord69/MUCK](https://github.com/HogLord69/MUCK), commit `87ae844` of 2026-12-19, under the same [Apache License 2.0](LICENSE). The history of this repository shows each change line by line.
 
+## 1.1.4 (2026-12-21)
+
+### Fixed
+
+- World map: a second **Save city.txt** in one session put the areas moved before the first save back where they were, as each save started from city.txt as it was read. Each save now starts from the last one. Files: `src/editor/worldmap/WorldMapScene.h`, `src/ui/worldmap/WorldMapWidget.cpp`, `tests/general/test_worldmap_scene.cpp`.
+
 ## 1.1.3 (2026-12-21)
 
 ### Fixed

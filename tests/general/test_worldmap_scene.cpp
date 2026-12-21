@@ -135,3 +135,27 @@ TEST_CASE("WorldMapScene draws what it can and lists the art it could not load",
     CHECK(scene->areaAt(arroyo.x, arroyo.y) == nullptr);
     CHECK(scene->markerProfile(arroyo.size).empty());
 }
+
+// Each save starts from the last: two saves in one session keep the area moved before the first.
+TEST_CASE("WorldMapScene keeps the moves of an earlier save in the next one", "[worldmap][scene]") {
+    FixtureResources fixture("geck_worldmap_scene_two_saves_test");
+    writeFile(fixture.root / "data/city.txt", std::string(kCityTxt) + "\n[Area 01]\narea_name=Den\nworld_pos=300,200\n");
+    writeFile(fixture.root / "data/worldmap.txt", kWorldmapTxt);
+    writePal(fixture.root / "color.pal");
+    writeFile(fixture.root / "art/intrface/intrface.lst", "iface0.frm\niface1.frm\n");
+    fixture.mount();
+
+    const auto scene = worldmap::WorldMapScene::load(fixture.resources);
+    REQUIRE(scene != nullptr);
+
+    REQUIRE(scene->moveArea(0, 190, 140));
+    const std::string first = scene->cityTextWithMoves();
+    scene->markSaved(first);
+    CHECK(scene->movedAreas().empty());
+
+    REQUIRE(scene->moveArea(1, 310, 210));
+    const std::string second = scene->cityTextWithMoves();
+    CHECK(second.find("world_pos=190,140") != std::string::npos);
+    CHECK(second.find("world_pos=310,210") != std::string::npos);
+    CHECK(second.find("world_pos=184,133") == std::string::npos);
+}
