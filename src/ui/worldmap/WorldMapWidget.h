@@ -75,6 +75,7 @@ private:
     void applyAreaFilter();
     void showPosition(const worldmap::AreaMarker* area);
     void onPositionEdited();
+    void onSizeEdited();
     void updateChangesState();
     bool saveCity();
 
@@ -93,6 +94,7 @@ private:
     QCheckBox* _modOnly = nullptr;
     QSpinBox* _posX = nullptr;
     QSpinBox* _posY = nullptr;
+    QComboBox* _sizeBox = nullptr; ///< small / medium / large, in CityAreaSize order
     QCheckBox* _dragAreas = nullptr;
     QToolButton* _saveButton = nullptr;
     QToolButton* _revertButton = nullptr;

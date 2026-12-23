@@ -16,6 +16,8 @@ std::optional<std::size_t> saveMapToFile(resource::GameResources& resources,
     } };
 
     writer.openFile(path.string());
+    // The game finds the map in maps.txt by the header's name, so it follows the file it is saved to.
+    writer.setHeaderFilename(MapWriter::headerFilenameFor(path));
     if (!writer.write(mapFile)) {
         return std::nullopt;
     }

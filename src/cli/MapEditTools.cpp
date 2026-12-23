@@ -39,6 +39,7 @@ int stripExitGrids(resource::GameResources& resources, const StripExitGridsOptio
 
     MapWriter writer(makeProtoLoader(resources));
     writer.openFile(options.outPath);
+    writer.setHeaderFilename(MapWriter::headerFilenameFor(options.outPath));
     if (!writer.write(mapFile)) {
         out << "error: failed to write map: " << options.outPath << "\n";
         return 1;

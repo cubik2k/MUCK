@@ -56,15 +56,15 @@ namespace {
         return digits && at < line.size() && line[at] == ']' ? index : -1;
     }
 
-    // The start of the value of a "world_pos = ..." line, or npos for any other line.
-    std::size_t worldPosValue(std::string_view line) {
+    // The start of the value of a "key = ..." line, or npos for any other line. `key` is lowercase.
+    std::size_t keyValue(std::string_view line, std::string_view key) {
         std::size_t at = skipBlanks(line, 0);
-        if (!hasWordAt(line, at, "world_pos")) {
+        if (!hasWordAt(line, at, key)) {
             return std::string_view::npos;
         }
-        at = skipBlanks(line, at + 9);
+        at = skipBlanks(line, at + key.size());
         if (at >= line.size() || line[at] != '=') {
-            return std::string_view::npos;
+            return std::string_view::npos; // also a longer key that starts with this one
         }
         return at + 1;
     }
@@ -72,7 +72,16 @@ namespace {
 } // namespace
 
 std::string withWorldPos(const std::string& cityTxt, int areaIndex, int x, int y) {
-    const std::string value = std::to_string(x) + "," + std::to_string(y);
+    return withAreaValue(cityTxt, areaIndex, "world_pos", std::to_string(x) + "," + std::to_string(y));
+}
+
+std::string withAreaSize(const std::string& cityTxt, int areaIndex, CityAreaSize size) {
+    std::string value = cityAreaSizeName(size);
+    value[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(value[0])));
+    return withAreaValue(cityTxt, areaIndex, "size", value);
+}
+
+std::string withAreaValue(const std::string& cityTxt, int areaIndex, std::string_view key, const std::string& value) {
     const std::string_view text(cityTxt);
 
     // The file's own line ending, for a key that has to be added.
@@ -103,7 +112,7 @@ std::string withWorldPos(const std::string& cityTxt, int areaIndex, int x, int y
                 headerEnd = next;
             }
         } else if (inSection) {
-            if (const std::size_t valueStart = worldPosValue(line); valueStart != std::string_view::npos) {
+            if (const std::size_t valueStart = keyValue(line, key); valueStart != std::string_view::npos) {
                 // Keep the spacing before an inline comment, so aligned comments stay aligned.
                 const std::size_t from = skipBlanks(line, valueStart);
                 std::size_t to = line.find(';', from);
@@ -124,9 +133,9 @@ std::string withWorldPos(const std::string& cityTxt, int areaIndex, int x, int y
     }
     if (headerEnd > text.size()) {
         // The header is the last line and has no line ending of its own.
-        return cityTxt + eol + "world_pos=" + value;
+        return cityTxt + eol + std::string(key) + "=" + value;
     }
-    return std::string(text.substr(0, headerEnd)) + "world_pos=" + value + eol + std::string(text.substr(headerEnd));
+    return std::string(text.substr(0, headerEnd)) + std::string(key) + "=" + value + eol + std::string(text.substr(headerEnd));
 }
 
 } // namespace geck

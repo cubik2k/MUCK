@@ -2,6 +2,10 @@
 
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
+#include <cctype>
+#include <cstddef>
+
 #include "format/pro/Pro.h"
 #include "format/map/MapScript.h"
 #include "format/map/MapObjectFields.h"
@@ -32,6 +36,16 @@ namespace {
 
 } // namespace
 
+std::string MapWriter::headerFilenameFor(const std::filesystem::path& path) {
+    std::string name = path.filename().string();
+    if (name.empty() || name.size() >= static_cast<std::size_t>(Map::FILENAME_LENGTH)) {
+        return {};
+    }
+    std::transform(name.begin(), name.end(), name.begin(),
+        [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    return name;
+}
+
 bool MapWriter::write(const Map::MapFile& map) {
     try {
         if (!isOpen()) {
@@ -44,7 +58,7 @@ bool MapWriter::write(const Map::MapFile& map) {
 
         // Write map header
         utils.writeWithLog(map.header.version, "map version");
-        utils.writeFixedString(map.header.filename, Map::FILENAME_LENGTH);
+        utils.writeFixedString(_headerFilename.empty() ? map.header.filename : _headerFilename, Map::FILENAME_LENGTH);
 
         utils.writeWithLog(map.header.player_default_position, "player default position");
         utils.writeWithLog(map.header.player_default_elevation, "player default elevation");

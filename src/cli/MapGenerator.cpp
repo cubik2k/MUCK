@@ -180,6 +180,7 @@ namespace {
         };
         MapWriter writer{ proLoad };
         writer.openFile(outPath);
+        writer.setHeaderFilename(MapWriter::headerFilenameFor(outPath));
         if (!writer.write(map->getMapFile())) {
             out << "error: failed to write map: " << outPath << "\n";
             return 1;

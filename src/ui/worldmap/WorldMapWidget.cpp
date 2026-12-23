@@ -185,8 +185,8 @@ void WorldMapWidget::setupUi() {
     });
     sideLayout->addWidget(_openMapButton);
 
-    // The selected area's place on the world map, as city.txt's world_pos gives it.
-    auto* position = new QGroupBox(tr("Position (world_pos)"), side);
+    // The selected area's place on the world map and its circle, as city.txt's world_pos and size give them.
+    auto* position = new QGroupBox(tr("Position and size"), side);
     auto* positionLayout = new QFormLayout(position);
     _posX = new QSpinBox(position);
     _posY = new QSpinBox(position);
@@ -199,6 +199,16 @@ void WorldMapWidget::setupUi() {
     positionLayout->addRow(tr("X:"), _posX);
     positionLayout->addRow(tr("Y:"), _posY);
 
+    // In the enum's order, so the row is the CityAreaSize ordinal.
+    _sizeBox = new QComboBox(position);
+    _sizeBox->addItem(tr("Small"));
+    _sizeBox->addItem(tr("Medium"));
+    _sizeBox->addItem(tr("Large"));
+    _sizeBox->setToolTip(tr("The circle the game draws for the area (city.txt size). It grows from its top-left corner, which world_pos sets."));
+    _sizeBox->setEnabled(false);
+    connect(_sizeBox, &QComboBox::currentIndexChanged, this, [this](int) { onSizeEdited(); });
+    positionLayout->addRow(tr("Size:"), _sizeBox);
+
     _dragAreas = new QCheckBox(tr("Move areas with the mouse"), position);
     _dragAreas->setToolTip(tr("Drag an area's circle to move it; dragging empty terrain still moves the map"));
     connect(_dragAreas, &QCheckBox::toggled, this, [this](bool on) { _view->setAreaDragEnabled(on); });
@@ -207,12 +217,12 @@ void WorldMapWidget::setupUi() {
     auto* buttons = new QHBoxLayout();
     _saveButton = new QToolButton(position);
     _saveButton->setText(tr("Save city.txt"));
-    _saveButton->setToolTip(tr("Write the moved areas into city.txt. A new game starts with them; a saved game keeps the places it was saved with."));
+    _saveButton->setToolTip(tr("Write the moved and resized areas into city.txt. A new game starts with them; a saved game keeps the places it was saved with."));
     connect(_saveButton, &QToolButton::clicked, this, [this] { saveCity(); });
     buttons->addWidget(_saveButton);
     _revertButton = new QToolButton(position);
     _revertButton->setText(tr("Revert"));
-    _revertButton->setToolTip(tr("Put the moved areas back where city.txt has them"));
+    _revertButton->setToolTip(tr("Put the changed areas back the way city.txt has them"));
     connect(_revertButton, &QToolButton::clicked, this, [this] { reload(); });
     buttons->addWidget(_revertButton);
     buttons->addStretch();
@@ -382,6 +392,21 @@ void WorldMapWidget::showPosition(const worldmap::AreaMarker* area) {
     const QSignalBlocker blockY(_posY);
     _posX->setValue(area != nullptr ? area->worldX : 0);
     _posY->setValue(area != nullptr ? area->worldY : 0);
+
+    const QSignalBlocker blockSize(_sizeBox);
+    _sizeBox->setEnabled(area != nullptr);
+    _sizeBox->setCurrentIndex(area != nullptr ? static_cast<int>(area->size) : -1);
+}
+
+void WorldMapWidget::onSizeEdited() {
+    const int row = _sizeBox->currentIndex();
+    if (!_scene || _selectedIndex < 0 || row < 0) {
+        return;
+    }
+    if (_scene->resizeArea(_selectedIndex, static_cast<CityAreaSize>(row))) {
+        _view->sceneChanged();
+        updateChangesState();
+    }
 }
 
 void WorldMapWidget::onPositionEdited() {
@@ -395,16 +420,16 @@ void WorldMapWidget::onPositionEdited() {
 }
 
 void WorldMapWidget::updateChangesState() {
-    const auto moved = _scene ? static_cast<int>(_scene->movedAreas().size()) : 0;
-    _saveButton->setEnabled(moved > 0);
-    _revertButton->setEnabled(moved > 0);
-    if (moved > 0) {
-        _changes->setText(tr("%n area(s) moved, not saved", "", moved));
+    const int changed = _scene ? _scene->changedAreaCount() : 0;
+    _saveButton->setEnabled(changed > 0);
+    _revertButton->setEnabled(changed > 0);
+    if (changed > 0) {
+        _changes->setText(tr("%n area(s) changed, not saved", "", changed));
     }
 }
 
 bool WorldMapWidget::hasUnsavedChanges() const {
-    return _scene && !_scene->movedAreas().empty();
+    return _scene && _scene->changedAreaCount() > 0;
 }
 
 bool WorldMapWidget::confirmDiscard() {
@@ -412,7 +437,7 @@ bool WorldMapWidget::confirmDiscard() {
         return true;
     }
     const auto choice = QMessageBox::warning(this, tr("World Map"),
-        tr("Areas were moved on the world map and not saved. Save city.txt?"),
+        tr("Areas were changed on the world map and not saved. Save city.txt?"),
         QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
     if (choice == QMessageBox::Save) {
         return saveCity();

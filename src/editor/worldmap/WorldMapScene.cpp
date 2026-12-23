@@ -383,11 +383,46 @@ bool WorldMapScene::moveArea(int areaIndex, int worldX, int worldY) {
     return true;
 }
 
+bool WorldMapScene::resizeArea(int areaIndex, CityAreaSize size) {
+    const auto marker = std::find_if(_areas.begin(), _areas.end(),
+        [areaIndex](const AreaMarker& area) { return area.index == areaIndex; });
+    if (marker == _areas.end()) {
+        return false;
+    }
+    if (marker->size == size) {
+        return true;
+    }
+    marker->size = size;
+    const Sprite& sprite = spriteFor(size);
+    marker->width = sprite.width;
+    marker->height = sprite.height;
+    marker->terrain = _world.terrainAt(marker->x + marker->width / 2, marker->y + marker->height / 2);
+    for (CityArea& area : _city.areas) {
+        if (area.index == areaIndex) {
+            area.size = cityAreaSizeName(size);
+        }
+    }
+    _resized.insert(areaIndex);
+    composeMarkers();
+    return true;
+}
+
+int WorldMapScene::changedAreaCount() const {
+    std::set<int> changed = _moved;
+    changed.insert(_resized.begin(), _resized.end());
+    return static_cast<int>(changed.size());
+}
+
 std::string WorldMapScene::cityTextWithMoves() const {
     std::string text = _cityText;
     for (const int index : _moved) {
         if (const CityArea* area = _city.find(index); area != nullptr) {
             text = withWorldPos(text, index, area->worldX, area->worldY);
+        }
+    }
+    for (const int index : _resized) {
+        if (const CityArea* area = _city.find(index); area != nullptr) {
+            text = withAreaSize(text, index, cityAreaSize(area->size));
         }
     }
     return text;

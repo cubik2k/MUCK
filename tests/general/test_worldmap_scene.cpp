@@ -159,3 +159,35 @@ TEST_CASE("WorldMapScene keeps the moves of an earlier save in the next one", "[
     CHECK(second.find("world_pos=310,210") != std::string::npos);
     CHECK(second.find("world_pos=184,133") == std::string::npos);
 }
+
+// A resized area is saved with its new size, next to the moves, and the save after it keeps it.
+TEST_CASE("WorldMapScene saves a resized area's size and keeps it in the next save", "[worldmap][scene]") {
+    FixtureResources fixture("geck_worldmap_scene_resize_test");
+    writeFile(fixture.root / "data/city.txt", std::string(kCityTxt) + "\n[Area 01]\narea_name=Den\nworld_pos=300,200\nsize=Small\n");
+    writeFile(fixture.root / "data/worldmap.txt", kWorldmapTxt);
+    writePal(fixture.root / "color.pal");
+    writeFile(fixture.root / "art/intrface/intrface.lst", "iface0.frm\niface1.frm\n");
+    fixture.mount();
+
+    const auto scene = worldmap::WorldMapScene::load(fixture.resources);
+    REQUIRE(scene != nullptr);
+
+    REQUIRE(scene->resizeArea(1, CityAreaSize::Large));
+    CHECK(scene->areas()[1].size == CityAreaSize::Large);
+    CHECK(scene->changedAreaCount() == 1);
+    REQUIRE(scene->moveArea(1, 310, 210));
+    CHECK(scene->changedAreaCount() == 1);
+    CHECK_FALSE(scene->resizeArea(42, CityAreaSize::Small));
+
+    const std::string first = scene->cityTextWithMoves();
+    CHECK(first.find("size=Large") != std::string::npos);
+    CHECK(first.find("size=Small") == std::string::npos);
+    CHECK(first.find("world_pos=310,210") != std::string::npos);
+    scene->markSaved(first);
+    CHECK(scene->changedAreaCount() == 0);
+
+    REQUIRE(scene->moveArea(0, 190, 140));
+    const std::string second = scene->cityTextWithMoves();
+    CHECK(second.find("size=Large") != std::string::npos);
+    CHECK(second.find("world_pos=190,140") != std::string::npos);
+}

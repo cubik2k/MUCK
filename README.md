@@ -29,7 +29,9 @@ Alt or Shift adds to the selection, and Ctrl takes out. The same is on the right
 ### World map
 
 - **Filter** the areas: all of them, those known at start or those hidden at start. **Only the mod's** leaves the areas a mod adds or changes.
-- **Move an area**: type its X and Y, or tick **Move areas with the mouse** and drag it. **Save city.txt** changes only the `world_pos` lines and keeps a copy of the file as it was; **Revert** drops the moves.
+- **Move an area**: type its X and Y, or tick **Move areas with the mouse** and drag it.
+- **Resize an area**: pick Small, Medium or Large under **Position and size**. The circle grows from its top-left corner, which `world_pos` sets.
+- **Save city.txt** changes only the `world_pos` and `size` lines and keeps a copy of the file as it was; **Revert** drops the changes.
 - A saved game probably keeps the old positions, so check them in a new game.
 
 ### Texts in any language

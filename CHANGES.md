@@ -2,6 +2,16 @@
 
 Modified from [HogLord69/MUCK](https://github.com/HogLord69/MUCK), commit `87ae844` of 2026-12-19, under the same [Apache License 2.0](LICENSE). The history of this repository shows each change line by line.
 
+## 1.1.5 (2026-12-23)
+
+### Added
+
+- World map: an area's size can be changed, Small, Medium or Large, under **Position and size**. Its circle grows from the top-left corner that `world_pos` sets, as the game draws it. **Save city.txt** changes only the `size` lines beside the `world_pos` ones, and adds the key under the section header when an area has none; **Revert** drops the changes. Files: `src/writer/city/CityTxtWorldPos.h`, `src/writer/city/CityTxtWorldPos.cpp`, `src/editor/worldmap/WorldMapScene.h`, `src/editor/worldmap/WorldMapScene.cpp`, `src/ui/worldmap/WorldMapWidget.h`, `src/ui/worldmap/WorldMapWidget.cpp`, `tests/general/test_city_world_pos.cpp`, `tests/general/test_worldmap_scene.cpp`.
+
+### Fixed
+
+- A map saved under a new name kept the old name in its header, and the game finds a map in maps.txt by that name: a copy of a map was taken for the map it was made from. Every save (Save, Save As, Play, and the `gecko-cli` commands that write maps) now writes the name of the file it saves to, upper-cased as the original mapper does. The **Filename** field in Map Header shows it and is no longer edited by hand. Files: `src/writer/map/MapWriter.h`, `src/writer/map/MapWriter.cpp`, `src/state/MapSaveService.cpp`, `src/ui/core/EditorWidget.cpp`, `src/ui/panels/MapInfoPanel.cpp`, `src/cli/MapEditTools.cpp`, `src/cli/MapGenerator.cpp`, `tests/CMakeLists.txt`, `tests/general/test_map_header_filename.cpp`.
+
 ## 1.1.4 (2026-12-21)
 
 ### Fixed

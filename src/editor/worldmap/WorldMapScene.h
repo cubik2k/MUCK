@@ -109,15 +109,25 @@ public:
 
     /// Moves an area to a new city.txt world_pos and redraws. False when there is no such area.
     bool moveArea(int areaIndex, int worldX, int worldY);
+    /// Gives an area another circle size (city.txt `size`) and redraws. Its world_pos stays, so the
+    /// circle grows or shrinks from its top-left corner, as the game draws it. False when there is
+    /// no such area.
+    bool resizeArea(int areaIndex, CityAreaSize size);
     /// Areas moved since the load or the last markSaved(), by index.
     [[nodiscard]] const std::set<int>& movedAreas() const { return _moved; }
-    /// The city.txt that was read, with the moved areas' world_pos written into it.
+    /// Areas resized since the load or the last markSaved(), by index.
+    [[nodiscard]] const std::set<int>& resizedAreas() const { return _resized; }
+    /// Areas moved or resized and not saved, each counted once.
+    [[nodiscard]] int changedAreaCount() const;
+    /// The city.txt that was read, with the moved areas' world_pos and the resized areas' size
+    /// written into it.
     [[nodiscard]] std::string cityTextWithMoves() const;
-    /// The moves are on disk now, as `savedText` (what cityTextWithMoves gave): the next save starts from
-    /// it, so the moves saved before stay in the file.
+    /// The changes are on disk now, as `savedText` (what cityTextWithMoves gave): the next save starts
+    /// from it, so the changes saved before stay in the file.
     void markSaved(std::string savedText) {
         _cityText = std::move(savedText);
         _moved.clear();
+        _resized.clear();
     }
     /// The path of the city.txt that was read, as the mounted data names it.
     [[nodiscard]] const std::string& cityPath() const { return _cityPath; }
@@ -178,6 +188,7 @@ private:
     std::string _cityText; ///< its bytes as read, the code page untouched
     std::vector<char> _shown; ///< by position in _areas; empty while every area is shown
     std::set<int> _moved;
+    std::set<int> _resized;
     WorldmapTxt _world;
 
     int _width = 0;

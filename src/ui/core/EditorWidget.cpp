@@ -919,6 +919,13 @@ bool EditorWidget::writeMapTo(const std::string& destination) {
 
             // Repoint the map at the saved file so the title reflects the name and the next Save targets it.
             _session.map()->setPath(std::filesystem::path(destination));
+            // The header now names the saved file (see saveMapToFile); show the same name in Map Header.
+            if (const std::string headerName = MapWriter::headerFilenameFor(destination); !headerName.empty()) {
+                _session.map()->getMapFile().header.filename = headerName;
+                if (_mainWindow) {
+                    _mainWindow->updateMapInfo(_session.map());
+                }
+            }
             return true;
         }
         spdlog::error("Failed to save map {}", destination);

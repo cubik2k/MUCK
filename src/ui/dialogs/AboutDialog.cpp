@@ -79,7 +79,7 @@ void AboutDialog::createContent() {
                                        "This is <a href=\"https://github.com/cubik2k/MUCK\">a modified version by cubik2k</a>. It adds:"
                                        "<ul>"
                                        "<li>selecting by kind, and walls and floors by double-click</li>"
-                                       "<li>world map areas that can be filtered and moved</li>"
+                                       "<li>world map areas that can be filtered, moved and resized</li>"
                                        "<li>visible light sources and better scroll blocker rectangles</li>"
                                        "<li>a mod's files read in any case of their names, and texts in any language</li>"
                                        "</ul>"

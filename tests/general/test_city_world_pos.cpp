@@ -53,3 +53,18 @@ TEST_CASE("withWorldPos leaves text without the section alone", "[city][world_po
     CHECK(withWorldPos(kCity, 99, 1, 2) == kCity);
     CHECK(withWorldPos("[Area 3]", 3, 1, 2) == "[Area 3]\nworld_pos=1,2");
 }
+
+TEST_CASE("withAreaSize changes only the size of its own section", "[city][size]") {
+    const std::string resized = withAreaSize(kCity, 12, CityAreaSize::Large);
+    CHECK(resized.find("[Area 12]\r\narea_name=No position\r\nsize=Large\r\n") != std::string::npos);
+    CHECK(parseCityTxt(resized).find(12)->size == "large");
+    CHECK(resized.find("world_pos=184,133        ; Absolute position\r\n") != std::string::npos);
+}
+
+TEST_CASE("withAreaSize keeps an inline comment and adds a missing key under the header", "[city][size]") {
+    const std::string commented = "[Area 05]\r\nsize=Small               ; Size of circle\r\n";
+    CHECK(withAreaSize(commented, 5, CityAreaSize::Medium) == "[Area 05]\r\nsize=Medium               ; Size of circle\r\n");
+    const std::string added = withAreaSize(kCity, 0, CityAreaSize::Small);
+    CHECK(added.find("[Area 00]                ; Arroyo\r\nsize=Small\r\narea_name=Arroyo") != std::string::npos);
+    CHECK(parseCityTxt(added).find(0)->size == "small");
+}

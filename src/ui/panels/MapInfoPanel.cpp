@@ -111,6 +111,10 @@ void MapInfoPanel::setupUI() {
     QFormLayout* headerLayout = new QFormLayout(_mapHeaderGroup);
 
     _filenameEdit = new QLineEdit();
+    // Not edited by hand: every save writes the saved file's name here, which the game uses to find
+    // the map in maps.txt.
+    _filenameEdit->setReadOnly(true);
+    _filenameEdit->setToolTip("Set from the file name on every save. The game finds the map in maps.txt by this name.");
     headerLayout->addRow("Filename:", _filenameEdit);
 
     // Editable friendly names from maps.txt / map.msg, blank and read-only when the map isn't
